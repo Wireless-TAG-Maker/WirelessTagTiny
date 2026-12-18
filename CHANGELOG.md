@@ -10,6 +10,8 @@ checks, including the intermittent P4X startup failure.
 - Check saved device logs for camera startup, frame progression, touch and SD access.
 - Build a versioned Arduino library ZIP and verify its contents in CI.
 - Keep the tested dependency pair at Arduino-ESP32 4.0.0 and WT_BSP v2.0.
+- Prevent tearing in CameraDisplay with `beginPreview()` and `present()`.
+  The default `begin()` still uses a single display buffer.
 
 ## 0.5.0
 

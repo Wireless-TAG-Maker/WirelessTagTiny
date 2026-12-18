@@ -37,7 +37,9 @@ wiring guide](../README.md#st7102-display-and-st7123-touch) for the correct cabl
 6. On P4 boards run CameraDisplay. Check exposure after settling, neutral
    surfaces, a saturated color target, movement, orientation and touch response.
    Verify that the frame counter keeps increasing over a sustained run.
-   The display uses one framebuffer. Check for tearing visually.
+   Move a straight edge across the field of view. Check that the edge stays
+   aligned across the screen while the three display buffers rotate. The
+   serial frame counter alone cannot detect tearing.
 7. Test cold starts, USB resets and several stop/start cycles. Save each
    failure even if an automatic reboot recovers.
 
@@ -71,6 +73,9 @@ duration, touch response, color, brightness, flashing and tearing separately.
   implementation produced dark, tinted frames. With the SC2336 ISP profile
   enabled, the tester confirmed normal color, brightness and smooth movement.
   The scene was not a calibrated color target.
+- In a P4X comparison with the same camera settings and 10 fps preview cap,
+  a moving edge showed tearing with one display buffer. The tester confirmed
+  that the edge stayed intact with triple buffering.
 - Two of six USB resets of the 0.3.0 FourBitSD firmware triggered a store
   access fault before Arduino setup. Both recovered on automatic reboot.
   The trace enters FreeRTOS idle-task creation. Eight resets of a minimal

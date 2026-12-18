@@ -15,7 +15,7 @@ WirelessTagTouch touch;
 bool streaming = false;
 bool touchReady = false;
 
-bool drawPreview(const WirelessTagCamera::Frame &frame) {
+bool stagePreview(const WirelessTagCamera::Frame &frame) {
     // Halve each dimension and rotate into the native 480 x 640 framebuffer.
     // Work in strips to keep the temporary buffer below 17 KiB.
     constexpr int width = WirelessTagDisplay::Height;
@@ -55,7 +55,7 @@ void setup() {
     pinMode(WT_CAMERA_POWER_PIN, OUTPUT);
     digitalWrite(WT_CAMERA_POWER_PIN, HIGH);
     delay(1000);
-    if (!Wire.begin(WT_CAMERA_SDA, WT_CAMERA_SCL, 100000) || !display.begin()) {
+    if (!Wire.begin(WT_CAMERA_SDA, WT_CAMERA_SCL, 100000) || !display.beginPreview()) {
         Serial.println("Wire or ST7102 setup failed");
         return;
     }
@@ -105,8 +105,9 @@ void loop() {
         Serial.printf("Capture failed (%s)\n", esp_err_to_name(camera.lastError()));
         return;
     }
-    const bool drawn = drawPreview(*frame);
-    if (!camera.release() || !drawn) {
+    const bool staged = stagePreview(*frame);
+    // Return the camera frame before waiting for the display to switch pages.
+    if (!camera.release() || !staged || !display.present()) {
         Serial.println("Frame release or preview failed");
         streaming = false;
         camera.end();

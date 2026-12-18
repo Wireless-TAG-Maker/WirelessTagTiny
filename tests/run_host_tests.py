@@ -53,6 +53,21 @@ def main():
             subprocess.run([str(executable)], check=True)
             print("PASS", variant, flush=True)
 
+        # Compile the actual P4 display driver against a simulated DMA panel.
+        # test_preview.cpp supplies the SDK declarations for these includes.
+        for header in ("esp_lcd_mipi_dsi.h", "esp_ldo_regulator.h", "esp_lcd_panel_commands.h",
+                       "esp_lcd_panel_io.h", "esp_lcd_panel_ops.h"):
+            (Path(temporary) / header).touch()
+        executable = Path(temporary) / "preview"
+        subprocess.run([
+            compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            "-DARDUINO_ARCH_ESP32", "-DCONFIG_IDF_TARGET_ESP32P4",
+            "-I", temporary, "-I", str(tests / "fakes"), "-I", str(variants / "wt9932p4x_tiny"),
+            "-I", str(library / "src"), str(tests / "test_preview.cpp"), "-o", str(executable),
+        ], check=True)
+        subprocess.run([str(executable)], check=True, timeout=10)
+        print("PASS P4 display handover", flush=True)
+
 
 if __name__ == "__main__":
     main()

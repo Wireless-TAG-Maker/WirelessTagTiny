@@ -31,21 +31,47 @@ public:
      */
     bool begin();
 
+    /**
+     * @brief Start triple-buffered video preview with the backlight off.
+     * Draw a complete frame with drawBitmap(), then call present() once.
+     * Call end() before switching between begin() and beginPreview().
+     */
+    bool beginPreview();
+
     /** @brief Set DCS brightness from 0 (off) to 100. */
     bool setBrightness(unsigned percent);
 
     /**
      * @brief Copy a tightly packed RGB888 rectangle in B, G, R byte order.
      * The rectangle must fit the screen. The source can be reused on return.
+     * In preview mode this writes to a back buffer. Redraw all changing
+     * regions each frame because the three buffers rotate independently.
      */
     bool drawBitmap(int x, int y, int width, int height, const uint8_t *pixels, size_t bytes);
+
+    /**
+     * @brief Queue the assembled preview frame for the next DMA handover.
+     * Requires at least one successful draw. A timeout waiting for the
+     * previous handover keeps the current frame available for retry.
+     */
+    bool present();
 
     /** @brief Turn off the backlight and release owned resources. Safe to repeat. */
     bool end();
 
 private:
-    bool startPanel();
+    bool start(bool preview);
+    bool startPanel(bool preview);
     bool writeBrightness(unsigned percent);
+
+    static constexpr unsigned PageCount = 3;
+    struct Preview {
+        void *pages[PageCount] = {};
+        unsigned back = 1; // The panel starts scanning page 0.
+        uint32_t lastSubmit = 0;
+        bool submitted = false;
+        bool dirty = false;
+    } preview_;
 
     esp_ldo_channel_handle_t phy_ = nullptr;
     esp_lcd_dsi_bus_handle_t bus_ = nullptr;

@@ -6,6 +6,7 @@
 #if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32P4) && WT_HAS_DSI
 
 #include <atomic>
+#include <cstring>
 #include "esp_lcd_panel_commands.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -14,6 +15,31 @@ namespace {
 
 // ESP-IDF resets the DSI peripheral on every new bus, even when it is in use.
 std::atomic_flag dsiInUse = ATOMIC_FLAG_INIT;
+
+// Only one DSI panel can be active. Keep the ISR independent of the display
+// object's lifetime and of PSRAM, including during panel teardown.
+static_assert(__atomic_always_lock_free(sizeof(uint32_t), nullptr));
+DRAM_ATTR uint32_t completedFrames;
+
+bool IRAM_ATTR onFrameComplete(esp_lcd_panel_handle_t, esp_lcd_dpi_panel_event_data_t *, void *) {
+    __atomic_add_fetch(&completedFrames, 1, __ATOMIC_RELEASE);
+    return false;
+}
+
+uint32_t frameCount() {
+    return __atomic_load_n(&completedFrames, __ATOMIC_ACQUIRE);
+}
+
+bool waitForFrames(uint32_t since, uint32_t count) {
+    const uint32_t start = millis();
+    while (uint32_t(frameCount() - since) < count) {
+        if (uint32_t(millis() - start) >= 250) {
+            return false;
+        }
+        delay(1);
+    }
+    return true;
+}
 
 struct Command {
     uint8_t reg;
@@ -96,13 +122,21 @@ constexpr Command initCommands[] = {
 } // namespace
 
 bool WirelessTagDisplay::begin() {
+    return start(false);
+}
+
+bool WirelessTagDisplay::beginPreview() {
+    return start(true);
+}
+
+bool WirelessTagDisplay::start(bool preview) {
     if (ready_) {
-        return true;
+        return preview == (preview_.pages[0] != nullptr);
     }
     if (!end()) {
         return false;
     }
-    if (!startPanel() || !writeBrightness(0)) {
+    if (!startPanel(preview) || !writeBrightness(0)) {
         end();
         return false;
     }
@@ -110,7 +144,7 @@ bool WirelessTagDisplay::begin() {
     return true;
 }
 
-bool WirelessTagDisplay::startPanel() {
+bool WirelessTagDisplay::startPanel(bool preview) {
     if (dsiInUse.test_and_set()) {
         return false;
     }
@@ -145,7 +179,7 @@ bool WirelessTagDisplay::startPanel() {
     dpi.dpi_clock_freq_mhz = 160.0f / 6.0f;
     dpi.in_color_format = LCD_COLOR_FMT_RGB888;
     dpi.out_color_format = LCD_COLOR_FMT_RGB888;
-    dpi.num_fbs = 1;
+    dpi.num_fbs = preview ? PageCount : 1;
     dpi.video_timing.h_size = Width;
     dpi.video_timing.v_size = Height;
     dpi.video_timing.hsync_back_porch = 40;
@@ -167,7 +201,21 @@ bool WirelessTagDisplay::startPanel() {
             delay(cmd.delayMs);
         }
     }
-    return esp_lcd_panel_init(panel_) == ESP_OK;
+    if (esp_lcd_panel_init(panel_) != ESP_OK) {
+        return false;
+    }
+    if (!preview) {
+        return true;
+    }
+
+    auto &pages = preview_.pages;
+    if (esp_lcd_dpi_panel_get_frame_buffer(panel_, PageCount, &pages[0], &pages[1], &pages[2]) != ESP_OK) {
+        return false;
+    }
+    esp_lcd_dpi_panel_event_callbacks_t callbacks = {};
+    callbacks.on_frame_buf_complete = onFrameComplete;
+    return esp_lcd_dpi_panel_register_event_callbacks(panel_, &callbacks, nullptr) == ESP_OK &&
+           waitForFrames(frameCount(), 1);
 }
 
 bool WirelessTagDisplay::writeBrightness(unsigned percent) {
@@ -182,8 +230,41 @@ bool WirelessTagDisplay::setBrightness(unsigned percent) {
 }
 
 bool WirelessTagDisplay::drawBitmap(int x, int y, int width, int height, const uint8_t *pixels, size_t bytes) {
-    return ready_ && wt_tiny::st7102::validBitmap(x, y, width, height, pixels, bytes) &&
-           esp_lcd_panel_draw_bitmap(panel_, x, y, x + width, y + height, pixels) == ESP_OK;
+    if (!ready_ || !wt_tiny::st7102::validBitmap(x, y, width, height, pixels, bytes)) {
+        return false;
+    }
+    if (!preview_.pages[0]) {
+        return esp_lcd_panel_draw_bitmap(panel_, x, y, x + width, y + height, pixels) == ESP_OK;
+    }
+
+    auto *page = static_cast<uint8_t *>(preview_.pages[preview_.back]);
+    for (int row = 0; row < height; ++row) {
+        std::memcpy(page + ((y + row) * Width + x) * 3, pixels + row * width * 3, width * 3);
+    }
+    preview_.dirty = true;
+    return true;
+}
+
+bool WirelessTagDisplay::present() {
+    if (!ready_ || !preview_.dirty) {
+        return false;
+    }
+    // At most two pages are in use by DMA (scanning and queued). An EOF
+    // already in flight on the other core can still refer to the old page.
+    // Wait for two fresh events before replacing the queued address.
+    if (preview_.submitted && !waitForFrames(preview_.lastSubmit, 2)) {
+        return false;
+    }
+    // Passing the panel's own full page makes IDF flush it and switch pages
+    // at a frame boundary. An external pointer would copy into the live page.
+    if (esp_lcd_panel_draw_bitmap(panel_, 0, 0, Width, Height, preview_.pages[preview_.back]) != ESP_OK) {
+        return false;
+    }
+    preview_.lastSubmit = frameCount();
+    preview_.submitted = true;
+    preview_.dirty = false;
+    preview_.back = (preview_.back + 1) % PageCount;
+    return true;
 }
 
 bool WirelessTagDisplay::end() {
@@ -197,6 +278,7 @@ bool WirelessTagDisplay::end() {
             return false;
         }
         panel_ = nullptr;
+        preview_ = {};
     }
     if (io_) {
         if (esp_lcd_panel_io_del(io_) != ESP_OK) {

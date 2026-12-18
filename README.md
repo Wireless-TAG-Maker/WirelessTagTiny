@@ -180,13 +180,22 @@ on the same side. Check [the wiring guide](https://github.com/Wireless-TAG-Maker
 before applying power.
 
 Include `<WirelessTagDisplay.h>` and `<WirelessTagTouch.h>` on these boards.
-Use one `WirelessTagDisplay` object. Its `begin()` configures the 60 Hz
-timing and a single 921600-byte frame buffer. DSI writes cannot confirm
-that the panel is present. Use the color bars to verify the panel visually.
+Use one `WirelessTagDisplay` object. Both modes use a 60 Hz panel. DSI writes
+cannot confirm that the panel is present. Use the color bars to verify it.
+
+- Use `begin()` for immediate drawing on one 900 KiB frame buffer, as in
+  `DisplayTouch`. Rapid updates can tear while the panel scans the buffer.
+- For video, use `beginPreview()` to allocate three panel buffers. Draw each
+  frame with one or more `drawBitmap()` calls, then call `present()` once.
+  The panel switches to the completed page at a frame boundary. Redraw every
+  changing region because each page retains its own previous contents.
+  If the previous handover times out after 250 ms, `present()` returns
+  `false` and keeps the staged frame available for retry. Call `end()`
+  before changing modes.
 
 - Call `drawBitmap(x, y, width, height, pixels, bytes)` with tightly packed
   B, G, R bytes. A rectangle must fit the screen. The source buffer can
-  be reused on return. A single frame buffer can tear during updates.
+  be reused on return.
 - `setBrightness(0..100)` sends the DCS brightness and control commands.
   Visible dimming depends on the module's backlight circuit.
 - When a CSI module is connected, configure `WT_CAMERA_POWER_PIN` as an
@@ -219,8 +228,8 @@ while exposure settles. Allow about half a second for this during `begin()`.
 The S31 driver follows the [WT_BSP v2.0 DVP configuration](https://github.com/Wireless-TAG-Maker/WT_BSP/tree/v2.0/components/wt_bsp/features/wt_bsp_dvp)
 with APLL, 24 MHz XCLK, inverted PCLK sampling and AEC interval `0x21`.
 These settings are specific to the GC2145. Each 720p RGB565 buffer uses
-1,843,200 bytes. Allow room in PSRAM for three frames, driver buffers,
-and about 900 KiB more for the display.
+1,843,200 bytes. Allow room in PSRAM for three camera frames and driver
+buffers. `CameraDisplay` needs another 2,700 KiB for the three display pages.
 
 1. Start `Wire` on the camera pins at 100 kHz as shown in `CameraCapture`.
    Use one camera object from a single pinned task such as the Arduino loop.
