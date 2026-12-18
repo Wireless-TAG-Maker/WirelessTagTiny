@@ -1,7 +1,10 @@
 # WirelessTagTiny
 
-Arduino helpers for the Wireless-Tag TINY board family: onboard RGB LED,
-active-low user button, board identity, and SD mounting on supported boards.
+WirelessTagTiny 0.2.0 provides RGB LED control, raw and debounced button
+input, board information and SD mounting on supported Wireless-Tag TINY boards.
+
+Existing sketches keep the same `Tiny` API. Include `<WirelessTagButton.h>`
+for optional click and long-press events.
 
 This is a standalone library. It does not contain an ESP32 core, board definitions,
 wireless firmware, display, camera, touch, or USB UVC drivers.
@@ -47,7 +50,7 @@ The core supplies `FS`, `SPI`, `SD` and `SD_MMC`.
 | WT9932C5-TINY | 6 | 28 | Not fitted; returns `false` |
 | WT9932P4-TINY | 51 | 35 | 4-bit SDMMC, slot 0, LDO4 |
 | WT9932P4X-TINY | 51 | 35 | 4-bit SDMMC, slot 0, LDO4 |
-| WT9932P4C61-TINY | 51 | 35 | SDSPI, externally powered |
+| WT9932P4C61-TINY | 51 | 35 | SDSPI, no LDO control in the helper |
 | WT9932S31-TINY | 19 | 61 | Unsupported; returns `false` without accessing SD or LDO |
 
 ## Usage
@@ -132,12 +135,10 @@ Do not independently mount, reconfigure or stop the same global `SD` / `SD_MMC`
 object while this helper owns it. Do not use a second FSPI instance on P4C61 at
 the same time. Calls to this library must be serialized by the application.
 
-**S31 SD is intentionally unsupported in this standalone library.** Its slot-0
-pads require a separate 1.8 V LDO supply, while the unmodified core's `SD_MMC` API
-does not expose all of the necessary board-specific voltage configuration.
-`beginSD()` therefore returns `false` without touching SD, SPI or the pad LDO;
-`endSD()` is a no-op for that board. RGB, button and board information remain
-available. This library neither requires nor applies a custom core patch.
+**S31 SD remains disabled in 0.2.0.** The variant describes slot 0 and a
+1.8 V pad supply on LDO1. The Arduino mount sequence for this board has not
+been verified on hardware. `beginSD()` returns `false` without touching SD,
+SPI or the pad LDO. `endSD()` is a no-op on S31.
 
 P4C61 Wi-Fi is outside this library. It needs matching ESP-Hosted firmware and
 transport support; no C61 wireless interoperability or simultaneous wireless/SD
