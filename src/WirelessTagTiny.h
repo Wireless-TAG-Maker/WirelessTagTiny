@@ -2,11 +2,10 @@
  * @file WirelessTagTiny.h
  * @author Wireless-Tag
  * @brief Arduino helpers for the selected Wireless-Tag TINY variant.
- * @version 0.2.0
+ * @version 0.3.0
  * @date 2026-12-18
  * @copyright Copyright (c) 2026, Wireless-Tag. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
- * Modified for standalone distribution with an explicit S31 SD limitation.
  */
 
 #ifndef WIRELESS_TAG_TINY_H
@@ -60,12 +59,17 @@ public:
      * @brief Mount the supported onboard SD socket at /sdcard.
      * @return true when mounted; false before begin(), on unsupported boards,
      *         or if pin, power or filesystem setup fails. Never formats a card.
-     * @note Uses SPI on P4C61 and 4-bit SDMMC on P4/P4X. S31 returns false
-     *       without touching the SD controller or its 1.8 V pad LDO.
-     * @note Owns the corresponding global SD or SD_MMC instance until endSD();
-     *       do not independently mount that instance while using this helper.
+     * @note Defaults to SPI on P4C61 and 4-bit SDMMC on P4/P4X/S31.
+     *       Call endSD() before changing the bus or using it outside Tiny.
      */
     bool beginSD();
+
+    /**
+     * @brief Request four-bit SDMMC on slot 0, including P4C61.
+     * @param frequencyKHz Maximum clock in kHz, either 20000 or 40000.
+     * @return False on an unsupported board or a conflicting active mount.
+     */
+    bool beginSDMMC(uint32_t frequencyKHz = 20000);
 
     /**
      * @brief Return the mounted SD filesystem or nullptr before/after mounting.
@@ -74,12 +78,12 @@ public:
      */
     fs::FS *sd() const;
 
-    /** @brief Unmount a card mounted by beginSD(); safe to repeat. */
+    /** @brief Unmount a card mounted by beginSD() or beginSDMMC(). Safe to repeat. */
     void endSD();
 
 private:
     bool initialized_ = false;
-    bool sdMounted_ = false;
+    uint32_t sdmmcKHz_ = 0;  // Zero for SPI or unmounted.
     fs::FS *sdFilesystem_ = nullptr;
 };
 

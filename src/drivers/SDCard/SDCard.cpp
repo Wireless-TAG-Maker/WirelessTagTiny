@@ -6,8 +6,24 @@
 #include <SD.h>
 #include <SPI.h>
 static SPIClass sdSPI(FSPI);
+#endif
+
+#if defined(WTT_USE_SLOT0)
+#include "Slot0.h"
 #elif defined(WTT_USE_SDMMC)
 #include <SD_MMC.h>
+#endif
+
+#if defined(WTT_USE_SDSPI)
+static void stopSPI()
+{
+    sdSPI.end();
+#if defined(WTT_USE_SLOT0)
+    if (!wireless_tag::releaseIdleSlot0()) {
+        log_e("SPI pad cleanup pending");
+    }
+#endif
+}
 #endif
 
 bool WirelessTagTinyClass::beginSD()
@@ -15,21 +31,45 @@ bool WirelessTagTinyClass::beginSD()
     if (!initialized_) {
         return false;
     }
-    if (sdMounted_) {
+    if (sdFilesystem_) {
         return true;
     }
 
 #if defined(WTT_USE_SDSPI)
+#if defined(WTT_USE_SLOT0)
+    if (!wireless_tag::acquireSpiPads()) {
+        return false;
+    }
+#endif
     if (!sdSPI.begin(WT_SD_CLK, WT_SD_D0, WT_SD_CMD, WT_SD_D3)) {
-        sdSPI.end();
+        stopSPI();
         return false;
     }
     if (!SD.begin(WT_SD_D3, sdSPI, 20000000, "/sdcard", 5, false)) {
         SD.end();
-        sdSPI.end();
+        stopSPI();
         return false;
     }
     sdFilesystem_ = &SD;
+    return true;
+#else
+    return beginSDMMC();
+#endif
+}
+
+bool WirelessTagTinyClass::beginSDMMC(uint32_t frequencyKHz)
+{
+    if (!initialized_ || (frequencyKHz != 20000 && frequencyKHz != 40000)) {
+        return false;
+    }
+    if (sdFilesystem_) {
+        return sdmmcKHz_ == frequencyKHz;
+    }
+#if defined(WTT_USE_SLOT0)
+    sdFilesystem_ = wireless_tag::mountSlot0(frequencyKHz);
+    if (!sdFilesystem_) {
+        return false;
+    }
 #elif defined(WTT_USE_SDMMC)
     if (!SD_MMC.setPins(WT_SD_CLK, WT_SD_CMD, WT_SD_D0, WT_SD_D1, WT_SD_D2, WT_SD_D3)) {
         return false;
@@ -41,15 +81,14 @@ bool WirelessTagTinyClass::beginSD()
 #elif WT_SD_LDO_CHANNEL >= 0
     return false;
 #endif
-    // Four data lines at the default 20 MHz. Never format on mount failure.
-    if (!SD_MMC.begin("/sdcard", false, false, SDMMC_FREQ_DEFAULT)) {
+    if (!SD_MMC.begin("/sdcard", false, false, frequencyKHz)) {
         return false;
     }
     sdFilesystem_ = &SD_MMC;
 #else
     return false;
 #endif
-    sdMounted_ = true;
+    sdmmcKHz_ = frequencyKHz;
     return true;
 }
 
@@ -60,15 +99,26 @@ fs::FS *WirelessTagTinyClass::sd() const
 
 void WirelessTagTinyClass::endSD()
 {
-    if (!sdMounted_) {
+    if (!sdFilesystem_) {
+#if defined(WTT_USE_SLOT0)
+        // Retry pending GPIO or LDO cleanup after a failed mount/unmount.
+        wireless_tag::releaseIdleSlot0();
+#endif
         return;
     }
 #if defined(WTT_USE_SDSPI)
-    SD.end();
-    sdSPI.end();
+    if (sdFilesystem_ == &SD) {
+        SD.end();
+        stopSPI();
+        sdFilesystem_ = nullptr;
+        return;
+    }
+#endif
+#if defined(WTT_USE_SLOT0)
+    wireless_tag::unmountSlot0();
 #elif defined(WTT_USE_SDMMC)
     SD_MMC.end();
 #endif
-    sdMounted_ = false;
+    sdmmcKHz_ = 0;
     sdFilesystem_ = nullptr;
 }

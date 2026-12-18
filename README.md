@@ -1,6 +1,6 @@
 # WirelessTagTiny
 
-WirelessTagTiny 0.2.0 provides RGB LED control, raw and debounced button
+WirelessTagTiny 0.3.0 provides RGB LED control, raw and debounced button
 input, board information and SD mounting on supported Wireless-Tag TINY boards.
 
 Existing sketches keep the same `Tiny` API. Include `<WirelessTagButton.h>`
@@ -50,8 +50,8 @@ The core supplies `FS`, `SPI`, `SD` and `SD_MMC`.
 | WT9932C5-TINY | 6 | 28 | Not fitted; returns `false` |
 | WT9932P4-TINY | 51 | 35 | 4-bit SDMMC, slot 0, LDO4 |
 | WT9932P4X-TINY | 51 | 35 | 4-bit SDMMC, slot 0, LDO4 |
-| WT9932P4C61-TINY | 51 | 35 | SDSPI, no LDO control in the helper |
-| WT9932S31-TINY | 19 | 61 | Unsupported; returns `false` without accessing SD or LDO |
+| WT9932P4C61-TINY | 51 | 35 | SDSPI by default, optional 4-bit SDMMC on slot 0, LDO4 |
+| WT9932S31-TINY | 19 | 61 | 4-bit SDMMC, slot 0, LDO1 at 1.8 V |
 
 ## Usage
 
@@ -129,33 +129,46 @@ when SD is unsupported. Close all files before calling `endSD()`.
 P4/P4X use the core's global `SD_MMC` object with the variant's slot-0 pins and
 3.3 V LDO4. P4C61 uses the global `SD` object and an owned `SPIClass(FSPI)` with
 SCK43, MOSI44, MISO39 and CS42, avoiding the SDMMC controller used by ESP-Hosted.
-The initial clock is 20 MHz. Mount failure never formats the card.
+It holds LDO4 at 3.3 V for the SPI pads until the bus is released.
+S31 defaults to four-bit SDMMC with its 1.8 V I/O supply on LDO1.
+Mount failure never formats the card.
 
-Do not independently mount, reconfigure or stop the same global `SD` / `SD_MMC`
-object while this helper owns it. Do not use a second FSPI instance on P4C61 at
-the same time. Calls to this library must be serialized by the application.
+Use `Tiny.beginSDMMC()` for four-bit operation on any of the four boards with
+a socket. The maximum clock is 20000 kHz by default. Pass 40000 to request
+high speed. The card can negotiate a lower rate. Repeating the same request
+keeps the active mount. A different limit or an existing SPI mount returns
+`false`. `beginSD()` accepts any existing mount. Close all files and call
+`Tiny.endSD()` before changing modes. Power cycle the card after using SPI
+before switching to native mode, since a card can stay in SPI mode after reset.
 
-**S31 SD remains disabled in 0.2.0.** The variant describes slot 0 and a
-1.8 V pad supply on LDO1. The Arduino mount sequence for this board has not
-been verified on hardware. `beginSD()` returns `false` without touching SD,
-SPI or the pad LDO. `endSD()` is a no-op on S31.
+The P4C61 and S31 variants do not configure the Arduino `SD_MMC` object for
+slot 0. These boards use the core's bundled IDF driver directly and expose the
+same Arduino FS interface. On P4C61 the native path controls the 3.3 V I/O
+rail through LDO4. A one-bit fallback fails the mount on these two boards.
+The Arduino core and its variants need no changes.
+
+Keep the SD pins, host and `/sdcard` mount point exclusive to the helper.
+Do not start a second FSPI instance on P4C61 while using SPI. Serialize all
+calls and keep ESP-Hosted off during P4C61 four-bit tests.
 
 P4C61 Wi-Fi is outside this library. It needs matching ESP-Hosted firmware and
 transport support; no C61 wireless interoperability or simultaneous wireless/SD
-operation is claimed here. This standalone release has not been validated on
-physical hardware.
+operation is claimed here. On a WT9932P4C61-TINY with an ESP32-P4 revision 3.2,
+read-only checks covered SPI and repeated four-bit mounts with 20 and 40 MHz
+limits. S31 hardware and sustained card writes still need validation.
 
 ## Examples and verification
 
-- `BoardInfo`: prints the board, chip, memory and pin information.
-- `RGBButton`: reads the raw button level and controls the RGB LED.
-- `ButtonEvents`: shows debounced edges, grouped clicks and long presses.
-- `SDCard`: lists the card root and unmounts it; never writes or formats a card.
-  On S31 it reports unsupported SD and returns.
+- `BoardInfo` prints board, chip, memory and pin information.
+- `RGBButton` reads the raw button level and controls the RGB LED.
+- `ButtonEvents` shows debounced edges, grouped clicks and long presses.
+- `SDCard` lists the card root and unmounts it without writing or formatting.
+- `FourBitSD` opens the root at 20, 40 and 20 MHz limits with an unmount between attempts.
 
 The host checks compile the library against Arduino fakes and the actual
 variant headers. They cover the existing API, button timing, GRB order,
-SD/SPI failure cleanup, filesystem ownership and the S31 no-access path.
+SD/SPI failure cleanup, filesystem ownership, four-bit negotiation, clock
+limits and the S31 and P4C61 power sequences.
 
 ### Board configuration checks for contributors
 
@@ -180,16 +193,15 @@ python3 tests/run_host_tests.py --variants-dir "$variants"
 The checker compares the six supported targets, SDK variants, RGB and button
 wiring, SD signals and power metadata. It also checks camera signals,
 display bus availability, touch addresses and P4C61 ESP-Hosted wiring.
-P4C61 keeps the Arduino SDSPI mapping
-even though WT_BSP uses SDMMC slot 0 with LDO4. S31 retains SD wiring
-metadata while the helper stays disabled. Arduino keeps `INPUT_PULLUP` on
+P4C61 keeps the Arduino SDSPI default alongside the native SDMMC option
+from WT_BSP. Arduino keeps `INPUT_PULLUP` on
 all six boards regardless of the BSP's per-board pull setting.
 
 CI checks out [espressif/arduino-esp32 at tag 4.0.0](https://github.com/espressif/arduino-esp32/tree/4.0.0)
 under `sketchbook/hardware/espressif/esp32`. This source layout gives CI the
 board prefix `espressif:esp32:`. Boards Manager installations use `esp32:esp32:`.
 CI runs the host checks, validates each board and compiles the core's
-`CIBoardsTest` and all four examples for each of the six boards.
+`CIBoardsTest` and all library examples for each of the six boards.
 It records the core commit and CLI version and passes `--library` explicitly
 to test the local library. CI does not upload firmware. Verify LED timing,
 USB enumeration, SD power and card reads on the physical boards.
@@ -213,8 +225,6 @@ Copyright 2026 Wireless-Tag. [Apache License 2.0](LICENSE).
 The original helpers were exported from the local WT_Arduino board package;
 its hardware mappings are based on the
 [ESP-IDF WT_BSP](https://github.com/Wireless-TAG-Maker/WT_BSP).
-This standalone edition explicitly disables S31 SD instead of depending on the
-board package's core modification.
 
 Report library problems at the
 [WirelessTagTiny issue tracker](https://github.com/Wireless-TAG-Maker/WirelessTagTiny/issues).

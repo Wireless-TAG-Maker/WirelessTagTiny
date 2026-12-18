@@ -1,18 +1,11 @@
 #include <WirelessTagTiny.h>
 
-// ESP32-S31 SD is intentionally unsupported by this standalone library.
-// beginSD() returns false and leaves its SD controller and pad LDO untouched.
-
 void setup()
 {
     Serial.begin(115200);
     delay(1000);
     if (!Tiny.begin() || !Tiny.beginSD()) {
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
-        Serial.println("S31 SD is intentionally unsupported; SD controller and pad LDO were left untouched");
-#else
         Serial.println("SD unavailable, unsupported, or mount failed; no format attempted");
-#endif
         return;
     }
 

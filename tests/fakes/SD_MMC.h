@@ -9,7 +9,8 @@ struct MockSD : fs::FS {
 #ifndef CONFIG_IDF_TARGET_ESP32S31
  bool setPowerChannel(int p) { ++powerCalls;power=p;return powerOK; }
 #endif
- bool begin(const char *path,bool one,bool format,int freq) { ++beginCalls; if (one||format||freq!=20000) return false;return mountOK; }
+ int frequency=0;
+ bool begin(const char *path,bool one,bool format,int freq) { ++beginCalls; frequency=freq;return !one&&!format&&mountOK; }
  void end() { ++endCalls; }
 };
 extern MockSD SD_MMC;

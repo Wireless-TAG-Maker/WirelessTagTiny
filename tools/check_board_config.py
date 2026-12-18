@@ -106,8 +106,8 @@ def check_board(model, boards, variants, properties):
         for index, gpio in enumerate(hosted["data_gpio"]):
             pin(f"WT_HOSTED_D{index}", gpio)
 
-    # WT_HAS_SDMMC describes the socket. S31 supplies wiring metadata even
-    # though the library deliberately leaves its controller and LDO untouched.
+    # WT_HAS_SDMMC describes the socket. P4C61 defaults to SPI in Arduino
+    # but also uses this wiring for the explicit four-bit slot 0 path.
     has_sd = model not in ("C3", "C5")
     spi = model == "P4C61"
     expect("SDMMC device", "SDMMC" in devices, has_sd)
