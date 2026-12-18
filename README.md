@@ -32,7 +32,10 @@ Install the board package and the library separately.
    and select the generated ZIP under `build/1.0.0-rc.1/`. For a published
    release, install **WirelessTagTiny** from **Library Manager**.
 4. Select the **Wireless-Tag** board matching your module, open
-   **File > Examples > WirelessTagTiny > BoardInfo** and click **Verify**.
+   **File > Examples > WirelessTagTiny > BoardInfo**. Select the serial port,
+   click **Upload** and open Serial Monitor at 115200 baud. Check the board
+   name and memory sizes. Try `RGBButton` next, then choose a sketch from
+   [Examples and verification](#examples-and-verification).
 
 ### Arduino CLI
 
@@ -274,25 +277,52 @@ the SC2336 directly. Review it before changing SDK versions.
 
 ## Examples and verification
 
-- `BoardInfo` prints board, chip, memory and pin information.
-- `RGBButton` reads the raw button level and controls the RGB LED.
-- `ButtonEvents` shows debounced edges, grouped clicks and long presses.
-- `SDCard` lists the card root and unmounts it without writing or formatting.
-- `DisplayTouch` draws six vertical bars and marks touch positions with white dots.
-- `CameraCapture` prints a timestamp and center pixel for each sampled frame.
-- `CameraLifecycle` checks two capture cycles and the CRC of a held frame.
-- `CameraDisplay` targets 60 fps on P4 boards. Rotate the panel clockwise for
-  a centered 640 × 360 view. The pixel processing accelerator (PPA) reads
-  alternate rows, halves the width and rotates RGB565 into an RGB888 back
-  buffer. The sketch logs touch coordinates and reports submitted frames
-  per second and panel refresh rate separately. The panel can repeat frames.
-- `FourBitSD` opens the root at 20, 40 and 20 MHz limits with an unmount between attempts.
+The ZIP contains 14 examples. **P4 family** refers to WT9932P4, P4X
+and P4C61 TINY. Each sketch prints a message on unsupported boards.
+
+| Example | Boards | What to try |
+| --- | --- | --- |
+| `BoardInfo` | All six | Check the selected model, chip, memory and pins. |
+| `RGBButton` | All six | Hold the button to switch the LED from green to red. |
+| `ButtonEvents` | All six | Test grouped clicks and a long press. |
+| `RGBEffects` | All six | Watch blue breathing, a red/green fade and a rainbow. Press to advance early or wait eight seconds. |
+| `WiFiStatusRGB` | C3, C5 | Set a network name and password in a private copy. Press the button to reconnect. |
+| `SDCard` | P4 family, S31 | List the root directory without writing. |
+| `FourBitSD` | P4 family, S31 | Check the root at 20, 40 and 20 MHz limits with an unmount between attempts. |
+| `SDReadWrite` | P4 family, S31 | Create a temporary file, write and append text, verify all 57 bytes and remove only that file. |
+| `DisplayTouch` | P4 family | Draw white marks on six color bars. |
+| `CameraCapture` | P4 family, S31 | Print the timestamp and center pixel of each sampled frame. |
+| `CameraLifecycle` | P4 family, S31 | Check two capture cycles and the CRC of a held frame. |
+| `CameraSnapshotSD` | P4 family, S31 | Press the board button to save one full-resolution photo. |
+| `CameraDisplay` | P4 family | View a 640 × 360 preview targeting 60 fps. Compare the submitted frame rate with the panel refresh rate. |
+| `CameraDisplaySnapshot` | P4 family | Tap the live preview to save a photo. Rotate the panel clockwise for landscape viewing. |
+
+`WiFiStatusRGB` uses the Wi-Fi library in Arduino-ESP32. Orange indicates
+missing credentials, blue means connecting, green means connected and red
+means waiting to retry. Retry delays start at one second and double up to
+32 seconds. Keep your credentials out of version control.
+
+Both snapshot examples also accept a lowercase `s` over Serial. Enable
+PSRAM and insert a writable FAT card before boot. The LED turns orange
+during saving, green on verification and red on a save error. A 1280 × 720
+24-bit BMP takes 2,764,854 bytes. The sketches skip existing image and
+temporary filenames. They write `IMG_0001.TMP`, check every byte after
+reopening it and rename it to `IMG_0001.BMP` on success. A failed write can
+leave a temporary file. Wait for the `Saved` message before powering down.
+
+`CameraSnapshotSD` waits for the save to finish. `CameraDisplaySnapshot`
+copies one full RGB565 frame into a separate 1,843,200-byte PSRAM buffer.
+A background task saves the copy while the panel continues showing new
+frames. The sketch ignores additional requests while saving. Both preview
+examples use PPA to read alternate rows, halve the width and rotate the
+image into an RGB888 back buffer. A panel refresh can repeat a frame.
 
 The host checks compile the library against Arduino fakes and the actual
 variant headers. They cover the existing API, button timing, GRB order,
 SD/SPI failure cleanup, filesystem ownership, four-bit negotiation, clock
 limits, S31 and P4C61 power sequences, screen bounds, brightness commands
-and touch report parsing. Run `python3 tests/sensors/run.py` to test sensor
+and touch report parsing. Synthetic P4 and S31 frames check BMP byte order,
+orientation, colors and filename collisions. Run `python3 tests/sensors/run.py` to test sensor
 setup and error recovery with a simulated bus. To check frame ownership,
 CRC stability and repeated initialization on a real board, build and run
 `examples/CameraLifecycle` with the matching sensor attached.

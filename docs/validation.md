@@ -42,7 +42,22 @@ wiring guide](../README.md#st7102-display-and-st7123-touch) for the correct cabl
    Move a straight edge across the field of view. Check that the edge stays
    aligned across the screen while the three display buffers rotate. The
    serial frame counter alone cannot detect tearing.
-7. Test cold starts, USB resets and several stop/start cycles. Save each
+7. Run RGBEffects. Check the blue breathing effect, red/green fade and
+   rainbow. Wait for automatic changes and press the button to advance.
+   On C3 and C5, set credentials in a private copy of WiFiStatusRGB.
+   Check green when connected, red on loss of the access point, automatic
+   recovery and button-triggered reconnection.
+8. Use a writable FAT card with space for two photos and a temporary file.
+   Run SDReadWrite and look for the matching temporary filename, a 57-byte
+   readback and `PASS SDReadWrite`. Check that existing files are untouched.
+9. Run CameraSnapshotSD with a suitable subject in view. Press the board
+   button. On the P4 family, also run CameraDisplaySnapshot and tap the
+   panel once. Check for one distinct `Saved` path per action, 2,764,854
+   verified bytes per photo and increasing preview counts during and
+   after a save. Sending `s` is an alternative trigger and does not test
+   the physical input. On a PC check image orientation and colors if the
+   subject is suitable for viewing.
+10. Test cold starts, USB resets and several stop/start cycles. Save each
    failure even if an automatic reboot recovers.
 
 Run the serial checks from a repository checkout. Replace the log paths
@@ -91,6 +106,19 @@ duration, touch response, color, brightness, flashing and tearing separately.
 - In five P4X start/stop cycles on the same I²C bus, alternating
   `camera.beginPreview()` and `camera.begin()` produced 60, 30, 60, 30
   and 60 fps. Free PSRAM after shutdown was identical across all five cycles.
+- On P4X, RGBEffects cycled automatically and responded to the board button.
+  SDReadWrite verified 57 bytes after append and removed its temporary file.
+  CameraSnapshotSD and CameraDisplaySnapshot saved distinct 1280 × 720
+  BMPs on a button press and a screen touch. Each file matched all
+  2,764,854 expected bytes on the card. Only the board read back the photos.
+  A short tap was missed with the original 50 ms interval. Checking for
+  initial contact every frame and clearing the LED at startup gave a clear
+  response to a short tap in the retest. The third photo passed readback.
+  The two reporting windows around the save measured 56.42 and 58.06 fps.
+  A subsequent sample returned to about 60 fps. Card speeds can vary.
+- WiFiStatusRGB compiled with the Wi-Fi station code on C3 and C5.
+  Empty credentials, reconnection, backoff and the button were exercised
+  with simulated Wi-Fi status. A real network test on these boards is pending.
 - Two of six USB resets of the 0.3.0 FourBitSD firmware triggered a store
   access fault before Arduino setup. Both recovered on automatic reboot.
   The trace enters FreeRTOS idle-task creation. Eight resets of a minimal

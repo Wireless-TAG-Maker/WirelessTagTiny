@@ -15,6 +15,9 @@ checks, including the intermittent P4X startup failure.
 - Target 60 fps in CameraDisplay with a dedicated SC2336 mode, hardware
   scaling and rotation, and a single frame handover on the same core.
   Keep the default P4 camera mode at 30 fps.
+- Add RGBEffects, WiFiStatusRGB, SDReadWrite, CameraSnapshotSD and
+  CameraDisplaySnapshot. Both snapshot examples verify the complete
+  BMP before publishing it. Existing library APIs are unchanged.
 
 ## 0.5.0
 
