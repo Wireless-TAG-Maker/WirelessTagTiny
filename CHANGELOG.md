@@ -12,6 +12,9 @@ checks, including the intermittent P4X startup failure.
 - Keep the tested dependency pair at Arduino-ESP32 4.0.0 and WT_BSP v2.0.
 - Prevent tearing in CameraDisplay with `beginPreview()` and `present()`.
   The default `begin()` still uses a single display buffer.
+- Target 60 fps in CameraDisplay with a dedicated SC2336 mode, hardware
+  scaling and rotation, and a single frame handover on the same core.
+  Keep the default P4 camera mode at 30 fps.
 
 ## 0.5.0
 

@@ -3,6 +3,7 @@
 // Connect the SC2336 and ST7102 + ST7123 with power off. Enable PSRAM.
 // Turn the portrait panel clockwise for a centered 640 x 360 preview.
 
+#include <esp_timer.h>
 #include <WirelessTagCamera.h>
 #include <WirelessTagDisplay.h>
 #include <WirelessTagTouch.h>
@@ -14,40 +15,6 @@ WirelessTagDisplay display;
 WirelessTagTouch touch;
 bool streaming = false;
 bool touchReady = false;
-
-bool stagePreview(const WirelessTagCamera::Frame &frame) {
-    // Halve each dimension and rotate into the native 480 x 640 framebuffer.
-    // Work in strips to keep the temporary buffer below 17 KiB.
-    constexpr int width = WirelessTagDisplay::Height;
-    constexpr int height = width * 9 / 16;
-    constexpr int margin = (WirelessTagDisplay::Width - height) / 2;
-    constexpr int rows = 16;
-    static_assert(width % rows == 0);
-    static uint8_t strip[rows][height][3];
-    if (frame.width != 2 * width || frame.height != 2 * height ||
-        frame.size < size_t(frame.width) * frame.height * 2 || frame.bigEndian) {
-        return false;
-    }
-
-    for (int top = 0; top < width; top += rows) {
-        for (int y = 0; y < height; ++y) {
-            const uint8_t *line = frame.data + 2 * y * frame.width * 2;
-            for (int r = 0; r < rows; ++r) {
-                const int x = width - 1 - top - r;
-                const uint8_t *p = line + 2 * x * 2;
-                const uint16_t rgb = p[0] | (p[1] << 8);  // P4 RGB565 little-endian
-                uint8_t *bgr = strip[r][y];
-                bgr[0] = (rgb & 31) * 255 / 31;
-                bgr[1] = ((rgb >> 5) & 63) * 255 / 63;
-                bgr[2] = (rgb >> 11) * 255 / 31;
-            }
-        }
-        if (!display.drawBitmap(margin, top, height, rows, strip[0][0], sizeof(strip))) {
-            return false;
-        }
-    }
-    return true;
-}
 
 void setup() {
     Serial.begin(115200);
@@ -63,7 +30,7 @@ void setup() {
     if (!touchReady) {
         Serial.println("ST7123 unavailable, continuing without touch");
     }
-    if (!camera.begin(Wire, WirelessTagCamera::Power::External)) {
+    if (!camera.beginPreview(Wire, WirelessTagCamera::Power::External)) {
         Serial.printf("SC2336 setup failed (%s)\n", esp_err_to_name(camera.lastError()));
         display.end();
         return;
@@ -81,7 +48,9 @@ void loop() {
         delay(1000);
         return;
     }
-    if (touchReady) {
+    static uint32_t lastTouch;
+    if (touchReady && uint32_t(millis() - lastTouch) >= 50) {
+        lastTouch = millis();
         WirelessTagTouch::Point p;
         size_t count;
         if (!touch.read(&p, 1, count)) {
@@ -92,20 +61,15 @@ void loop() {
         }
     }
 
-    // Poll touch between frames. Limit preview updates to 10 per second.
-    static uint32_t lastDraw = 0, lastReport = 0, frames = 0;
-    delay(20);
-    const uint32_t now = millis();
-    if (now - lastDraw < 100) {
-        return;
-    }
-    lastDraw = now;
+    static uint32_t frames = 0, lastFrames = 0;
+    static uint32_t scans = display.refreshCount();
+    static int64_t lastReport = esp_timer_get_time();
     const auto *frame = camera.acquire(1000);
     if (!frame) {
         Serial.printf("Capture failed (%s)\n", esp_err_to_name(camera.lastError()));
         return;
     }
-    const bool staged = stagePreview(*frame);
+    const bool staged = display.drawCameraFrame(*frame);
     // Return the camera frame before waiting for the display to switch pages.
     if (!camera.release() || !staged || !display.present()) {
         Serial.println("Frame release or preview failed");
@@ -114,10 +78,18 @@ void loop() {
         display.end();
         return;
     }
+    const auto now = esp_timer_get_time();
     ++frames;
-    if (now - lastReport >= 1000) {
-        Serial.printf("Preview frames=%lu\n", static_cast<unsigned long>(frames));
+    const auto elapsed = now - lastReport;
+    if (elapsed >= 2000000) {
+        const uint32_t eof = display.refreshCount();
+        const double perSecond = 1000000.0 / elapsed;
+        Serial.printf("Preview frames=%lu\n", (unsigned long)frames);
+        Serial.printf("Preview %.2f fps, panel %.2f Hz\n",
+                      (frames - lastFrames) * perSecond, (eof - scans) * perSecond);
         lastReport = now;
+        lastFrames = frames;
+        scans = eof;
     }
 }
 

@@ -36,7 +36,9 @@ wiring guide](../README.md#st7102-display-and-st7123-touch) for the correct cabl
    pixels and timestamps in CameraCapture.
 6. On P4 boards run CameraDisplay. Check exposure after settling, neutral
    surfaces, a saturated color target, movement, orientation and touch response.
-   Verify that the frame counter keeps increasing over a sustained run.
+   Compare the submitted frame rate with the panel refresh rate over a
+   sustained run. At 60 Hz a panel can show the same page more than once.
+   Check that the frame counter keeps increasing and note any pauses.
    Move a straight edge across the field of view. Check that the edge stays
    aligned across the screen while the three display buffers rotate. The
    serial frame counter alone cannot detect tearing.
@@ -76,6 +78,19 @@ duration, touch response, color, brightness, flashing and tearing separately.
 - In a P4X comparison with the same camera settings and 10 fps preview cap,
   a moving edge showed tearing with one display buffer. The tester confirmed
   that the edge stayed intact with triple buffering.
+- In the P4X 720p60 preview test, a diagnostic build acquired and submitted
+  2,763 frames in 46.068 s (59.98 fps). The display DMA completed 2,764
+  scans. On-device CRC samples from eight rows changed between consecutive
+  camera frames. The tester confirmed smooth motion, intact moving edges,
+  correct orientation and normal color and brightness on the screen.
+- A separate P4X diagnostic tracked the source page of each DSI DMA transfer.
+  Over 70.163 s after startup, 4,209 completed scans carried 4,209 consecutive
+  submissions (59.99 fps). The three pages rotated in order. CRC samples of
+  the scaled image changed on every transition and held until page reuse.
+  This measures transfers to the panel. Low-light performance remains untested.
+- In five P4X start/stop cycles on the same I²C bus, alternating
+  `camera.beginPreview()` and `camera.begin()` produced 60, 30, 60, 30
+  and 60 fps. Free PSRAM after shutdown was identical across all five cycles.
 - Two of six USB resets of the 0.3.0 FourBitSD firmware triggered a store
   access fault before Arduino setup. Both recovered on automatic reboot.
   The trace enters FreeRTOS idle-task creation. Eight resets of a minimal

@@ -186,13 +186,16 @@ cannot confirm that the panel is present. Use the color bars to verify it.
 - Use `begin()` for immediate drawing on one 900 KiB frame buffer, as in
   `DisplayTouch`. Rapid updates can tear while the panel scans the buffer.
 - For video, use `beginPreview()` to allocate three panel buffers. Draw each
-  frame with one or more `drawBitmap()` calls, then call `present()` once.
+  frame with `drawCameraFrame(*frame)` or one or more `drawBitmap()` calls.
+  Release the camera frame after drawing, then call `present()` once.
   The panel switches to the completed page at a frame boundary. Redraw every
   changing region because each page retains its own previous contents.
   If the previous handover times out after 250 ms, `present()` returns
   `false` and keeps the staged frame available for retry. Call `end()`
-  before changing modes.
-
+  before changing modes. For 60 fps, start the panel and submit frames from
+  the same pinned task. If the task is unpinned or runs on a different core
+  from the panel interrupt, the driver waits for two frame completions
+  between submissions to protect the page being scanned.
 - Call `drawBitmap(x, y, width, height, pixels, bytes)` with tightly packed
   B, G, R bytes. A rectangle must fit the screen. The source buffer can
   be reused on return.
@@ -217,14 +220,20 @@ Disconnect power before changing cables.
 
 | Boards | Interface | Sensor | Output |
 | --- | --- | --- | --- |
-| P4, P4X, P4C61 | Two-lane CSI with the P4 ISP | SC2336 RAW8 | 1280 × 720 RGB565, low byte first |
+| P4, P4X, P4C61 | Two-lane CSI with the P4 ISP | SC2336 RAW8 or RAW10 | 1280 × 720 RGB565, low byte first |
 | S31 | DVP | GC2145 | 1280 × 720 RGB565, high byte first |
 | C3, C5 | Unavailable | — | Examples report that capture is unavailable |
 
-The P4 driver selects the 30 fps sensor mode from the Arduino-ESP32 SDK.
-It uses the SC2336 ISP profile for automatic exposure, gain and white
-balance, with a 30 ms maximum exposure. It discards 15 startup frames
-while exposure settles. Allow about half a second for this during `begin()`.
+On P4 boards both camera modes use the SC2336 ISP profile for automatic
+exposure, gain and white balance. Allow about half a second at startup.
+
+- `camera.begin(Wire)` uses the SDK's 30 fps RAW8 mode, allows up to 30 ms
+  of exposure and discards 15 startup frames.
+- `camera.beginPreview(Wire)` uses the [SC2336 60 fps RAW10 mode](https://github.com/espressif/esp-video-components/blob/f9414be3aad71589cdbe4fb963e4a6ffeb080f75/esp_cam_sensor/sensors/sc2336/private_include/sc2336_mipi_2lane_24Minput_1280x720_raw10_60fps.h).
+  Arduino-ESP32 4.0.0 omits this table, so the library provides it with a
+  222-line initial exposure. Preview allows up to 16 ms of exposure and
+  discards 30 startup frames. Dim scenes may need more gain.
+
 The S31 driver follows the [WT_BSP v2.0 DVP configuration](https://github.com/Wireless-TAG-Maker/WT_BSP/tree/v2.0/components/wt_bsp/features/wt_bsp_dvp)
 with APLL, 24 MHz XCLK, inverted PCLK sampling and AEC interval `0x21`.
 These settings are specific to the GC2145. Each 720p RGB565 buffer uses
@@ -235,8 +244,8 @@ buffers. `CameraDisplay` needs another 2,700 KiB for the three display pages.
    Use one camera object from a single pinned task such as the Arduino loop.
 2. Call `camera.begin(Wire)`. With a shared P4 touch bus, drive
    `WT_CAMERA_POWER_PIN` HIGH at least 100 ms before starting the bus and
-   call `camera.begin(Wire, WirelessTagCamera::Power::External)` as shown
-   in `CameraDisplay`. The sketch then controls this pin for the life of the bus.
+   pass `WirelessTagCamera::Power::External` as the second argument to
+   either method, as in `CameraDisplay`. Keep the pin HIGH for the life of the bus.
 3. `camera.acquire(timeoutMs)` returns a borrowed frame or `nullptr`.
    Check `camera.lastError()` on failure. The default timeout is 1000 ms.
    Pass 0 to poll. A frame includes dimensions, byte count, byte order,
@@ -272,8 +281,11 @@ the SC2336 directly. Review it before changing SDK versions.
 - `DisplayTouch` draws six vertical bars and marks touch positions with white dots.
 - `CameraCapture` prints a timestamp and center pixel for each sampled frame.
 - `CameraLifecycle` checks two capture cycles and the CRC of a held frame.
-- `CameraDisplay` shows a 640 × 360 landscape preview on P4 boards. Rotate the
-  panel clockwise. The example limits updates to 10 fps and logs touch coordinates.
+- `CameraDisplay` targets 60 fps on P4 boards. Rotate the panel clockwise for
+  a centered 640 × 360 view. The pixel processing accelerator (PPA) reads
+  alternate rows, halves the width and rotates RGB565 into an RGB888 back
+  buffer. The sketch logs touch coordinates and reports submitted frames
+  per second and panel refresh rate separately. The panel can repeat frames.
 - `FourBitSD` opens the root at 20, 40 and 20 MHz limits with an unmount between attempts.
 
 The host checks compile the library against Arduino fakes and the actual
