@@ -53,21 +53,28 @@ def main():
             subprocess.run([str(executable)], check=True)
             print("PASS", variant, flush=True)
 
-        # Compile the actual P4 display driver against a simulated DMA panel.
-        # test_preview.cpp supplies the SDK declarations for these includes.
+        # The display and snapshot tests supply SDK declarations for these includes.
         (Path(temporary) / "driver").mkdir()
         for header in ("esp_lcd_mipi_dsi.h", "esp_ldo_regulator.h", "esp_lcd_panel_commands.h",
                        "esp_lcd_panel_io.h", "esp_lcd_panel_ops.h", "driver/ppa.h", "Wire.h", "esp_err.h"):
             (Path(temporary) / header).touch()
-        executable = Path(temporary) / "preview"
-        subprocess.run([
-            compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
-            "-DARDUINO_ARCH_ESP32", "-DCONFIG_IDF_TARGET_ESP32P4",
-            "-I", temporary, "-I", str(tests / "fakes"), "-I", str(variants / "wt9932p4x_tiny"),
-            "-I", str(library / "src"), str(tests / "test_preview.cpp"), "-o", str(executable),
-        ], check=True)
-        subprocess.run([str(executable)], check=True, timeout=10)
-        print("PASS P4 display handover", flush=True)
+        for test, variant, label in (
+            ("preview", "wt9932p4x_tiny", "P4 display handover"),
+            ("snapshot", "wt9932p4x_tiny", "P4 CSI snapshot"),
+            ("snapshot", "wt9932s31_tiny", "S31 DVP snapshot"),
+        ):
+            # Each simulated card starts empty and lives outside the checkout.
+            folder = Path(temporary) / f"{test}-{variant}"
+            folder.mkdir()
+            executable = folder / test
+            subprocess.run([
+                compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                "-DARDUINO_ARCH_ESP32", "-DCONFIG_IDF_TARGET_" + targets[variant].upper(),
+                "-I", temporary, "-I", str(tests / "fakes"), "-I", str(variants / variant),
+                "-I", str(library / "src"), str(tests / f"test_{test}.cpp"), "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], cwd=folder, check=True, timeout=10)
+            print("PASS", label, flush=True)
 
 
 if __name__ == "__main__":
