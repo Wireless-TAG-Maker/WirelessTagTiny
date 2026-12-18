@@ -43,7 +43,7 @@ def main():
                     "-I" + str(variants / variant),
                     "-I" + str(library / "src"),
                     "-DCONFIG_IDF_TARGET_" + target.upper() + "=1",
-                    str(library / "src/WirelessTagTiny.cpp"),
+                    *map(str, sorted((library / "src").rglob("*.cpp"))),
                     str(tests / "test_helpers.cpp"), "-o", str(executable),
                 ],
                 check=True,
