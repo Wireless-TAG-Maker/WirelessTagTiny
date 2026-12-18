@@ -8,8 +8,38 @@ wireless firmware, display, camera, touch, or USB UVC drivers.
 
 ## Requirements and installation
 
-Use Arduino IDE 2 or Arduino CLI with Arduino-ESP32 4.0.0-RC1 or the corresponding
-`release/v4.0.x` source checkout, and select one of these TINY board variants:
+Espressif's official [Arduino-ESP32 4.0.0](https://github.com/espressif/arduino-esp32/releases/tag/4.0.0)
+includes all six [Wireless-Tag TINY board definitions](https://docs.espressif.com/projects/arduino-esp32/en/latest/boards/wireless-tag-tiny.html).
+Install the board package and the library separately.
+
+### Arduino IDE 2
+
+1. In **Preferences**, add
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json` to
+   **Additional boards manager URLs** as described in
+   [Espressif's installation guide](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html).
+2. In **Boards Manager**, install **esp32 by Espressif Systems** version **4.0.0**.
+3. In **Library Manager**, search for and install **WirelessTagTiny**.
+4. Select the **Wireless-Tag** board matching your module, open
+   **File > Examples > WirelessTagTiny > BoardInfo** and click **Verify**.
+
+### Arduino CLI
+
+```sh
+index_url=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core update-index --additional-urls "$index_url"
+arduino-cli core install esp32:esp32@4.0.0 --additional-urls "$index_url"
+arduino-cli lib update-index
+arduino-cli lib install WirelessTagTiny
+arduino-cli board listall Wireless-Tag
+```
+
+Use the board identifier printed by `board listall`, such as
+`esp32:esp32:wt9932p4_tiny` for the WT9932P4-TINY. A generic ESP32 board
+lacks the `WT_*` definitions required to compile the library.
+The core supplies `FS`, `SPI`, `SD` and `SD_MMC`.
+
+### Supported boards
 
 | Board | RGB GPIO | Button GPIO | SD helper |
 | --- | --- | --- | --- |
@@ -19,23 +49,6 @@ Use Arduino IDE 2 or Arduino CLI with Arduino-ESP32 4.0.0-RC1 or the correspondi
 | WT9932P4X-TINY | 51 | 35 | 4-bit SDMMC, slot 0, LDO4 |
 | WT9932P4C61-TINY | 51 | 35 | SDSPI, externally powered |
 | WT9932S31-TINY | 19 | 61 | Unsupported; returns `false` without accessing SD or LDO |
-
-Until the TINY definitions are merged upstream, use the
-[Wireless-Tag Arduino-ESP32 fork](https://github.com/Wireless-TAG-Maker/arduino-esp32/tree/codex/add-wireless-tag-tiny)
-and follow Espressif's
-[manual core installation instructions](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html).
-The manual checkout uses FQBNs such as `espressif:esp32:wt9932p4_tiny`.
-A generic ESP32 board selection does not provide the required `WT_*` variant
-configuration; the library reports an explicit compile error in that case.
-
-[Library Manager registration has been accepted](https://github.com/arduino/library-registry/pull/9516).
-Allow up to one day for the Arduino index to refresh, then search for
-`WirelessTagTiny` in Library Manager. Until it appears, install the library
-repository ZIP with **Sketch > Include Library > Add .ZIP Library**, or clone
-this repository into your sketchbook's `libraries/WirelessTagTiny` directory.
-Library Manager installs libraries, so the ESP32 core and TINY board definitions
-must be installed separately. There are no external Library Manager dependencies;
-`FS`, `SPI`, `SD`, and `SD_MMC` are supplied by the ESP32 core.
 
 ## Usage
 
@@ -107,28 +120,27 @@ path. They do not duplicate pin definitions or prove electrical behavior.
 python3 tests/run_host_tests.py --variants-dir /path/to/arduino-esp32/variants
 ```
 
-CI runs these checks and compiles the core's official `CIBoardsTest` plus all
-three library examples for all six variants against the Wireless-Tag
-Arduino-ESP32 fork, whose core and platform recipes are unchanged. It records
-the tested core commit and CLI version, and passes `--library` explicitly
-so a bundled copy cannot replace the library under test. Build checks do not
-prove LED timing, USB enumeration, SD power, card reads, or physical operation.
-No firmware upload occurs in CI.
+CI checks out [espressif/arduino-esp32 at tag 4.0.0](https://github.com/espressif/arduino-esp32/tree/4.0.0)
+under `sketchbook/hardware/espressif/esp32`. This source layout gives CI the
+board prefix `espressif:esp32:`. Boards Manager installations use `esp32:esp32:`.
+CI runs the host checks, validates each board and compiles the core's
+`CIBoardsTest` and all three examples for each of the six boards.
+It records the core commit and CLI version and passes `--library` explicitly
+to test the local library. CI does not upload firmware. Verify LED timing,
+USB enumeration, SD power and card reads on the physical boards.
 
 The CI installer reads the selected core's package manifest, downloads only its
 SDK, RISC-V compiler and esptool over verified HTTPS, checks each archive's
 declared size and SHA-256, and uses the unchanged core installer to extract it.
 
-Library Manager checks can be run before submission:
+Before releasing an update, run the Library Manager checks in the library root.
 
 ```sh
-arduino-lint --project-type library --library-manager submit --compliance specification .
-arduino-lint --project-type library --library-manager submit --compliance strict .
+arduino-lint --project-type library --library-manager update --compliance strict .
 ```
 
-After registration, use `--library-manager update` when checking new releases.
-The CI workflow also accepts the desired mode through manual dispatch; normal
-push and pull-request runs use strict checks without registry-name lookup.
+Select `update` when running the lint check manually in GitHub Actions.
+Push and pull-request runs use strict checks without registry-name lookup.
 
 ## License and support
 
