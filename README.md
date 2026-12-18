@@ -1,13 +1,14 @@
 # WirelessTagTiny
 
-WirelessTagTiny 0.3.0 provides RGB LED control, raw and debounced button
-input, board information and SD mounting on supported Wireless-Tag TINY boards.
+WirelessTagTiny 0.4.0 provides RGB LED control, raw and debounced button
+input, board information, SD mounting and optional display and touch drivers
+on supported Wireless-Tag TINY boards.
 
 Existing sketches keep the same `Tiny` API. Include `<WirelessTagButton.h>`
 for optional click and long-press events.
 
 This is a standalone library. It does not contain an ESP32 core, board definitions,
-wireless firmware, display, camera, touch, or USB UVC drivers.
+wireless firmware, camera or USB UVC drivers.
 
 ## Requirements and installation
 
@@ -159,18 +160,49 @@ by the driver. Two of six USB resets required an automatic reboot before
 the sketch started. The P4C61 configuration was exercised on that same P4X.
 P4C61 and S31 hardware and sustained card writes still need validation.
 
+## ST7102 display and ST7123 touch
+
+The P4, P4X and P4C61 variants support the matching 480 × 640 MIPI DSI module.
+Enable PSRAM. **Disconnect power before connecting the module.** The P4 and
+P4X need a cable with contacts on opposite sides. The P4C61 needs contacts
+on the same side. Check [the wiring guide](https://github.com/Wireless-TAG-Maker/WT_BSP/blob/v2.0/examples/peripherals/dsi/README.md)
+before applying power.
+
+Include `<WirelessTagDisplay.h>` and `<WirelessTagTouch.h>` on these boards.
+Use one `WirelessTagDisplay` object. Its `begin()` configures the 60 Hz
+timing and a single 921600-byte frame buffer. DSI writes cannot confirm
+that the panel is present. Use the color bars to verify the panel visually.
+
+- Call `drawBitmap(x, y, width, height, pixels, bytes)` with tightly packed
+  B, G, R bytes. A rectangle must fit the screen. The source buffer can
+  be reused on return. A single frame buffer can tear during updates.
+- `setBrightness(0..100)` sends the DCS brightness and control commands.
+  Visible dimming depends on the module's backlight circuit.
+- When a CSI module is connected, configure `WT_CAMERA_POWER_PIN` as an
+  output, drive it HIGH and wait at least 100 ms before starting I²C.
+  Keep it HIGH until all devices on the shared bus are finished. An inactive
+  or floating camera can prevent ST7123 reads. The example drives this signal
+  explicitly. The touch driver never changes camera pins.
+- Start `Wire.begin(SDA, SCL, 100000)` once. `WirelessTagTouch::begin(Wire)`
+  probes address `0x55`. Use `read(points, capacity, count)` to read native
+  portrait coordinates. No contact is a successful read with zero points.
+- Serialize calls. Call `touch.end()` before stopping the shared I²C bus,
+  then `display.end()` to release the panel and its PHY supply.
+
 ## Examples and verification
 
 - `BoardInfo` prints board, chip, memory and pin information.
 - `RGBButton` reads the raw button level and controls the RGB LED.
 - `ButtonEvents` shows debounced edges, grouped clicks and long presses.
 - `SDCard` lists the card root and unmounts it without writing or formatting.
+- `DisplayTouch` draws six vertical bars and marks touch positions with white dots.
 - `FourBitSD` opens the root at 20, 40 and 20 MHz limits with an unmount between attempts.
 
 The host checks compile the library against Arduino fakes and the actual
 variant headers. They cover the existing API, button timing, GRB order,
 SD/SPI failure cleanup, filesystem ownership, four-bit negotiation, clock
-limits and the S31 and P4C61 power sequences.
+limits, S31 and P4C61 power sequences, screen bounds, brightness commands
+and touch report parsing.
 
 ### Board configuration checks for contributors
 

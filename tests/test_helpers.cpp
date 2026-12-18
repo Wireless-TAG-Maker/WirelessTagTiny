@@ -33,6 +33,7 @@ int acquireCalls = 0, releaseCalls = 0, errorLogs = 0;
 bool acquireOK = true, releaseOK = true;
 
 void testButtonEvents();
+void testDisplayTouch();
 
 static void testBoard()
 {
@@ -169,6 +170,7 @@ static void testStorage()
 int main()
 {
     testButtonEvents();
+    testDisplayTouch();
     testBoard();
     testStorage();
 }

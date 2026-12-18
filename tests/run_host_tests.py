@@ -45,6 +45,7 @@ def main():
                     "-DCONFIG_IDF_TARGET_" + target.upper() + "=1",
                     *map(str, sorted((library / "src").rglob("*.cpp"))),
                     str(tests / "test_button_events.cpp"),
+                    str(tests / "test_display_touch.cpp"),
                     str(tests / "test_helpers.cpp"), "-o", str(executable),
                 ],
                 check=True,
