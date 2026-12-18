@@ -77,6 +77,46 @@ variant's name.
 `clearRGB()` turns the LED off. The core RGB API has no return value, so driver
 failures are reported through the core logs.
 
+## Optional button events
+
+Keep a `WirelessTagButton` instance across loop iterations. Feed it the raw
+pressed state and the current time in milliseconds every 5–10 ms.
+
+```cpp
+#include <WirelessTagTiny.h>
+#include <WirelessTagButton.h>
+
+WirelessTagButton button;
+
+void setup()
+{
+    Tiny.begin();
+}
+
+void loop()
+{
+    const auto event = button.poll(Tiny.buttonPressed(), millis());
+    if (event.clicks == 2) {
+        Tiny.setRGB(0, 8, 0);
+    }
+    if (event.longPress) {
+        Tiny.clearRGB();
+    }
+    delay(5);
+}
+```
+
+Both edges must settle for 20 ms. The result holds the debounced `pressed`
+state. `justPressed` and `justReleased` are true for one poll each.
+Successive short presses with a gap under 300 ms form a group. After the
+gap expires, `clicks` reports the group size once, up to 255. A 1 s hold
+reports `longPress` once and contributes no click. Handle the fields
+independently because a previous click group can finish on the same poll.
+
+The timing matches [WT_BSP v2.0](https://github.com/Wireless-TAG-Maker/WT_BSP/blob/v2.0/components/wt_bsp/features/wt_bsp_button/wt_bsp_button.c).
+Polling uses unsigned elapsed times across `millis()` rollover and starts
+no interrupts or tasks. A press that occurs entirely between polls is missed.
+
 ## SD support and ownership
 
 After `Tiny.beginSD()` succeeds, `Tiny.sd()` returns a borrowed `fs::FS *` for use
@@ -108,6 +148,7 @@ physical hardware.
 
 - `BoardInfo`: prints the board, chip, memory and pin information.
 - `RGBButton`: reads the raw button level and controls the RGB LED.
+- `ButtonEvents`: shows debounced edges, grouped clicks and long presses.
 - `SDCard`: lists the card root and unmounts it; never writes or formats a card.
   On S31 it reports unsupported SD and returns.
 
@@ -124,7 +165,7 @@ CI checks out [espressif/arduino-esp32 at tag 4.0.0](https://github.com/espressi
 under `sketchbook/hardware/espressif/esp32`. This source layout gives CI the
 board prefix `espressif:esp32:`. Boards Manager installations use `esp32:esp32:`.
 CI runs the host checks, validates each board and compiles the core's
-`CIBoardsTest` and all three examples for each of the six boards.
+`CIBoardsTest` and all four examples for each of the six boards.
 It records the core commit and CLI version and passes `--library` explicitly
 to test the local library. CI does not upload firmware. Verify LED timing,
 USB enumeration, SD power and card reads on the physical boards.

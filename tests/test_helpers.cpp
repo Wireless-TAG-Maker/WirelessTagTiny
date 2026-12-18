@@ -26,6 +26,8 @@ bool spiOK = true;
 int acquireCalls = 0, releaseCalls = 0, errorLogs = 0;
 bool acquireOK = true, releaseOK = true;
 
+void testButtonEvents();
+
 static void testBoard()
 {
     assert(Tiny.sd() == nullptr && !Tiny.beginSD());
@@ -106,6 +108,7 @@ static void testStorage()
 
 int main()
 {
+    testButtonEvents();
     testBoard();
     testStorage();
 }

@@ -30,8 +30,8 @@
  *
  * Use the global Tiny object. Hardware resources stay with the Arduino core;
  * begin() does not initialize SD, Wi-Fi, display, camera or their power pins.
- * Calls must be serialized by the application. The library does not debounce
- * the button or provide interrupt callbacks.
+ * Calls must be serialized by the application. For optional debounced events,
+ * pass buttonPressed() to WirelessTagButton in <WirelessTagButton.h>.
  */
 class WirelessTagTinyClass {
 public:
@@ -50,7 +50,7 @@ public:
     /** @brief Switch off the onboard RGB LED after begin(). */
     void clearRGB();
 
-    /** @brief Return the current button level; false before begin(). */
+    /** @brief Return the raw pressed state without debounce. False before begin(). */
     bool buttonPressed() const;
 
     /** @brief Return the selected variant's static board name. */

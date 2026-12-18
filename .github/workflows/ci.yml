@@ -89,7 +89,7 @@ jobs:
               --build-path "$RUNNER_TEMP/wireless-tag-tiny/$board/CIBoardsTest" \
               --jobs 2 --warnings all \
               "$core_path/libraries/ESP32/examples/CI/CIBoardsTest"
-            for example in BoardInfo RGBButton SDCard; do
+            for example in BoardInfo RGBButton SDCard ButtonEvents; do
               arduino-cli compile \
                 --fqbn "espressif:esp32:wt9932${board}_tiny" \
                 --library "$library_path" \
