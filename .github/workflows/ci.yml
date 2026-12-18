@@ -45,6 +45,19 @@ jobs:
           repository: espressif/arduino-esp32
           ref: '4.0.0'
           path: sketchbook/hardware/espressif/esp32
+      - name: Check out the WT_BSP v2.0 board manifests
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: Wireless-TAG-Maker/WT_BSP
+          ref: 'v2.0'
+          sparse-checkout: components/wt_bsp/boards
+          path: bsp
+      - name: Compare Arduino variants with WT_BSP and check drift detection
+        run: |
+          boards=bsp/components/wt_bsp/boards
+          variants=sketchbook/hardware/espressif/esp32/variants
+          python3 library/tools/check_board_config.py --boards-dir "$boards" --variants-dir "$variants"
+          python3 library/tests/test_board_config.py --boards-dir "$boards" --variants-dir "$variants"
       - name: Host behavior checks against the actual external variants
         run: >-
           python3 library/tests/run_host_tests.py

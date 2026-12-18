@@ -152,14 +152,37 @@ physical hardware.
 - `SDCard`: lists the card root and unmounts it; never writes or formats a card.
   On S31 it reports unsupported SD and returns.
 
-The host checks compile this library against Arduino fakes and **external,
-actual board variant headers**. They cover repeated initialization, button and
-GRB behavior, SD/SPI failure cleanup, filesystem ownership, and the S31 no-access
-path. They do not duplicate pin definitions or prove electrical behavior.
+The host checks compile the library against Arduino fakes and the actual
+variant headers. They cover the existing API, button timing, GRB order,
+SD/SPI failure cleanup, filesystem ownership and the S31 no-access path.
+
+### Board configuration checks for contributors
+
+The library reads GPIO definitions from the selected Arduino variant.
+`src/core/BoardConfig.h` selects the supported SD path and button defaults.
+The RGB, button and SD implementations live under `src/drivers/`.
+The configuration checks use WT_BSP and Python. Installing this library
+does not add either dependency to your sketch.
+
+From the library root, point the checks at Arduino-ESP32 4.0.0 and
+[WT_BSP v2.0](https://github.com/Wireless-TAG-Maker/WT_BSP/tree/v2.0/components/wt_bsp/boards).
+Keep `boards.txt` next to the Arduino `variants` directory.
 
 ```sh
-python3 tests/run_host_tests.py --variants-dir /path/to/arduino-esp32/variants
+boards=/path/to/WT_BSP/components/wt_bsp/boards
+variants=/path/to/arduino-esp32/variants
+python3 tools/check_board_config.py --boards-dir "$boards" --variants-dir "$variants"
+python3 tests/test_board_config.py --boards-dir "$boards" --variants-dir "$variants"
+python3 tests/run_host_tests.py --variants-dir "$variants"
 ```
+
+The checker compares the six supported targets, SDK variants, RGB and button
+wiring, SD signals and power metadata. It also checks camera signals,
+display bus availability, touch addresses and P4C61 ESP-Hosted wiring.
+P4C61 keeps the Arduino SDSPI mapping
+even though WT_BSP uses SDMMC slot 0 with LDO4. S31 retains SD wiring
+metadata while the helper stays disabled. Arduino keeps `INPUT_PULLUP` on
+all six boards regardless of the BSP's per-board pull setting.
 
 CI checks out [espressif/arduino-esp32 at tag 4.0.0](https://github.com/espressif/arduino-esp32/tree/4.0.0)
 under `sketchbook/hardware/espressif/esp32`. This source layout gives CI the
