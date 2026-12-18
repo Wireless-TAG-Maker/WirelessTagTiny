@@ -30,11 +30,7 @@ jobs:
   compile-and-host:
     if: github.event_name != 'workflow_dispatch' || inputs.library_manager == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      ARDUINO_DIRECTORIES_DATA: ${{ github.workspace }}/arduino-data
-      ARDUINO_DIRECTORIES_DOWNLOADS: ${{ github.workspace }}/arduino-downloads
-      ARDUINO_DIRECTORIES_USER: ${{ github.workspace }}/sketchbook
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -68,6 +64,31 @@ jobs:
           for board in c3 c5 p4 p4x p4c61 s31; do
             bash .github/scripts/validate_board.sh "wt9932${board}_tiny"
           done
+      - name: Test camera sensor configuration and cleanup
+        run: python3 library/tests/sensors/run.py
+
+  compile:
+    if: github.event_name != 'workflow_dispatch' || inputs.library_manager == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [c3, c5, p4, p4x, p4c61, s31]
+    env:
+      ARDUINO_DIRECTORIES_DATA: ${{ github.workspace }}/arduino-data
+      ARDUINO_DIRECTORIES_DOWNLOADS: ${{ github.workspace }}/arduino-downloads
+      ARDUINO_DIRECTORIES_USER: ${{ github.workspace }}/sketchbook
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: library
+      - name: Check out the official Arduino-ESP32 release
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: espressif/arduino-esp32
+          ref: '4.0.0'
+          path: sketchbook/hardware/espressif/esp32
       - uses: arduino/setup-arduino-cli@v2.0.0
         with:
           version: 1.5.1
@@ -96,20 +117,19 @@ jobs:
           set -euo pipefail
           library_path="$GITHUB_WORKSPACE/library"
           core_path="$GITHUB_WORKSPACE/sketchbook/hardware/espressif/esp32"
-          for board in c3 c5 p4 p4x p4c61 s31; do
+          board="${{ matrix.board }}"
+          arduino-cli compile \
+            --fqbn "espressif:esp32:wt9932${board}_tiny" \
+            --build-path "$RUNNER_TEMP/wireless-tag-tiny/$board/CIBoardsTest" \
+            --jobs 2 --warnings all \
+            "$core_path/libraries/ESP32/examples/CI/CIBoardsTest"
+          for sketch in "$library_path"/examples/*/*.ino; do
+            example="$(basename "$sketch" .ino)"
+            test -f "$library_path/examples/$example/$example.ino"
             arduino-cli compile \
               --fqbn "espressif:esp32:wt9932${board}_tiny" \
-              --build-path "$RUNNER_TEMP/wireless-tag-tiny/$board/CIBoardsTest" \
+              --library "$library_path" \
+              --build-path "$RUNNER_TEMP/wireless-tag-tiny/$board/$example" \
               --jobs 2 --warnings all \
-              "$core_path/libraries/ESP32/examples/CI/CIBoardsTest"
-            for sketch in "$library_path"/examples/*/*.ino; do
-              example="$(basename "$sketch" .ino)"
-              test -f "$library_path/examples/$example/$example.ino"
-              arduino-cli compile \
-                --fqbn "espressif:esp32:wt9932${board}_tiny" \
-                --library "$library_path" \
-                --build-path "$RUNNER_TEMP/wireless-tag-tiny/$board/$example" \
-                --jobs 2 --warnings all \
-                "$library_path/examples/$example"
-            done
+              "$library_path/examples/$example"
           done

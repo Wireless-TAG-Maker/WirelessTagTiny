@@ -1,14 +1,14 @@
 # WirelessTagTiny
 
-WirelessTagTiny 0.4.0 provides RGB LED control, raw and debounced button
-input, board information, SD mounting and optional display and touch drivers
+WirelessTagTiny 0.5.0 provides RGB LED control, raw and debounced button
+input, board information, SD mounting, display, touch and camera capture
 on supported Wireless-Tag TINY boards.
 
 Existing sketches keep the same `Tiny` API. Include `<WirelessTagButton.h>`
 for optional click and long-press events.
 
 This is a standalone library. It does not contain an ESP32 core, board definitions,
-wireless firmware, camera or USB UVC drivers.
+wireless firmware or USB UVC drivers.
 
 ## Requirements and installation
 
@@ -189,6 +189,60 @@ that the panel is present. Use the color bars to verify the panel visually.
 - Serialize calls. Call `touch.end()` before stopping the shared I²C bus,
   then `display.end()` to release the panel and its PHY supply.
 
+## Camera capture
+
+Include `<WirelessTagCamera.h>` and guard camera code with
+`#if WTT_CAMERA_SUPPORTED`. Use the matching sensor and enable PSRAM.
+Disconnect power before changing cables.
+
+| Boards | Interface | Sensor | Output |
+| --- | --- | --- | --- |
+| P4, P4X, P4C61 | Two-lane CSI with the P4 ISP | SC2336 RAW8 | 1280 × 720 RGB565, low byte first |
+| S31 | DVP | GC2145 | 1280 × 720 RGB565, high byte first |
+| C3, C5 | Unavailable | — | Examples report that capture is unavailable |
+
+The P4 driver selects the 30 fps sensor mode from the Arduino-ESP32 SDK.
+It uses the SC2336 ISP profile for automatic exposure, gain and white
+balance, with a 30 ms maximum exposure. It discards 15 startup frames
+while exposure settles. Allow about half a second for this during `begin()`.
+The S31 driver follows the [WT_BSP v2.0 DVP configuration](https://github.com/Wireless-TAG-Maker/WT_BSP/tree/v2.0/components/wt_bsp/features/wt_bsp_dvp)
+with APLL, 24 MHz XCLK, inverted PCLK sampling and AEC interval `0x21`.
+These settings are specific to the GC2145. Each 720p RGB565 buffer uses
+1,843,200 bytes. Allow room in PSRAM for three frames, driver buffers,
+and about 900 KiB more for the display.
+
+1. Start `Wire` on the camera pins at 100 kHz as shown in `CameraCapture`.
+   Use one camera object from a single pinned task such as the Arduino loop.
+2. Call `camera.begin(Wire)`. With a shared P4 touch bus, drive
+   `WT_CAMERA_POWER_PIN` HIGH at least 100 ms before starting the bus and
+   call `camera.begin(Wire, WirelessTagCamera::Power::External)` as shown
+   in `CameraDisplay`. The sketch then controls this pin for the life of the bus.
+3. `camera.acquire(timeoutMs)` returns a borrowed frame or `nullptr`.
+   Check `camera.lastError()` on failure. The default timeout is 1000 ms.
+   Pass 0 to poll. A frame includes dimensions, byte count, byte order,
+   a data pointer and a timestamp in microseconds since boot. P4 timestamps
+   are recorded at dequeue. S31 timestamps are recorded at the end of the frame.
+4. Call `camera.release()` once after processing or copying the frame.
+   Do not reuse the pointer afterwards. The driver can discard frames
+   while the application is busy. A second outstanding borrow is rejected.
+5. Call `camera.end()` before `Wire.end()`. In managed mode this also
+   lowers the P4 camera control pin. Stop other bus users first or choose
+   external power mode. A failed cleanup can be retried.
+
+### P4 CSI compatibility
+
+Arduino-ESP32 4.0.0 enables the DW-GDMA internal-memory check on P4 while
+the CSI driver uses the default allocator for its callback context. This can
+fail at startup with `user context not in internal RAM`. On affected IDF 6.1
+builds the library uses a private copy of [Espressif's CSI controller](https://github.com/espressif/esp-idf/tree/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_cam/csi/src)
+under Apache-2.0. It requests internal RAM for the controller and keeps
+image buffers in PSRAM. Other configurations use the SDK factory directly.
+The camera is linked from the library archive on demand. No global
+allocator or core files are changed. Keep the CSI controller and ESP Video
+devices exclusive to this library while capturing. The adapter in
+`compat/VideoDevice.h` uses internal ESP Video 2.6.0 entry points to bind
+the SC2336 directly. Review it before changing SDK versions.
+
 ## Examples and verification
 
 - `BoardInfo` prints board, chip, memory and pin information.
@@ -196,13 +250,20 @@ that the panel is present. Use the color bars to verify the panel visually.
 - `ButtonEvents` shows debounced edges, grouped clicks and long presses.
 - `SDCard` lists the card root and unmounts it without writing or formatting.
 - `DisplayTouch` draws six vertical bars and marks touch positions with white dots.
+- `CameraCapture` prints a timestamp and center pixel for each sampled frame.
+- `CameraLifecycle` checks two capture cycles and the CRC of a held frame.
+- `CameraDisplay` shows a 640 × 360 landscape preview on P4 boards. Rotate the
+  panel clockwise. The example limits updates to 10 fps and logs touch coordinates.
 - `FourBitSD` opens the root at 20, 40 and 20 MHz limits with an unmount between attempts.
 
 The host checks compile the library against Arduino fakes and the actual
 variant headers. They cover the existing API, button timing, GRB order,
 SD/SPI failure cleanup, filesystem ownership, four-bit negotiation, clock
 limits, S31 and P4C61 power sequences, screen bounds, brightness commands
-and touch report parsing.
+and touch report parsing. Run `python3 tests/sensors/run.py` to test sensor
+setup and error recovery with a simulated bus. To check frame ownership,
+CRC stability and repeated initialization on a real board, build and run
+`examples/CameraLifecycle` with the matching sensor attached.
 
 ### Board configuration checks for contributors
 
