@@ -18,6 +18,7 @@
 
 typedef struct {
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
+    bool preview;
     esp_sccb_io_handle_t io;
     esp_cam_sensor_device_t *device;
 #else

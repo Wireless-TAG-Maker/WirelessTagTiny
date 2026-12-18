@@ -23,6 +23,9 @@ static struct {
 #if defined(CONFIG_IDF_TARGET_ESP32S31)
     uint8_t page, regs[4][256];
     unsigned ticks;
+#else
+    bool queried;
+    const void *mode;
 #endif
 } fake;
 
@@ -67,7 +70,9 @@ static int detach(void *handle)
 typedef void *esp_sccb_io_handle_t;
 typedef int esp_cam_sensor_device_t;
 enum { GPIO_NUM_NC = -1, SC2336_SCCB_ADDR = 0x30, ESP_CAM_SENSOR_MIPI_CSI = 1,
-       ESP_CAM_SENSOR_PIXFORMAT_RAW8 = 10, ESP_CAM_SENSOR_BAYER_BGGR = 3, ESP_CAM_SENSOR_IOC_S_STREAM };
+       ESP_CAM_SENSOR_PIXFORMAT_RAW8 = 10, ESP_CAM_SENSOR_PIXFORMAT_RAW10,
+       ESP_CAM_SENSOR_BAYER_BGGR = 3, ESP_CAM_SENSOR_IOC_S_STREAM,
+       SENSOR_ISP_INFO_VERSION_DEFAULT = 1 };
 typedef struct {
     int dev_addr_length, device_address, scl_speed_hz, addr_bits_width, val_bits_width;
 } sccb_i2c_config_t;
@@ -75,11 +80,19 @@ typedef struct {
     void *sccb_handle;
     int reset_pin, pwdn_pin, xclk_pin, sensor_port;
 } esp_cam_sensor_config_t;
-typedef struct { struct { int bayer_type; } isp_v1_info; } mock_isp_t;
+typedef struct { uint16_t reg; uint8_t val; } sc2336_reginfo_t;
+typedef struct {
+    struct {
+        int version, pclk, vts, hts, tline_ns, gain_def, exp_def, bayer_type;
+    } isp_v1_info;
+} esp_cam_sensor_isp_info_t;
 typedef struct {
     int port, format, width, height, fps, xclk;
     struct { int lane_num, line_sync_en, mipi_clk; } mipi_info;
-    const mock_isp_t *isp_info;
+    const esp_cam_sensor_isp_info_t *isp_info;
+    const char *name;
+    const void *regs;
+    size_t regs_size;
 } esp_cam_sensor_format_t;
 typedef struct {
     uint32_t count;
@@ -87,13 +100,13 @@ typedef struct {
 } esp_cam_sensor_format_array_t;
 
 static int sc2336;
-static const mock_isp_t isp = {{ESP_CAM_SENSOR_BAYER_BGGR}};
+static const esp_cam_sensor_isp_info_t isp = {.isp_v1_info.bayer_type = ESP_CAM_SENSOR_BAYER_BGGR};
 static const esp_cam_sensor_format_t modes[] = {
     // The first mode matches the dimensions but lacks the required ISP information.
     {ESP_CAM_SENSOR_MIPI_CSI, ESP_CAM_SENSOR_PIXFORMAT_RAW8, 1280, 720, 30, 24000000,
-     {2, false, 336000000}, NULL},
+     {2, false, 336000000}, .isp_info = NULL},
     {ESP_CAM_SENSOR_MIPI_CSI, ESP_CAM_SENSOR_PIXFORMAT_RAW8, 1280, 720, 30, 24000000,
-     {2, false, 336000000}, &isp},
+     {2, false, 336000000}, .isp_info = &isp},
 };
 
 static int sccb_new_i2c_io(void *handle, const sccb_i2c_config_t *cfg, void **io)
@@ -118,6 +131,7 @@ static int *sc2336_detect(esp_cam_sensor_config_t *cfg)
 static int esp_cam_sensor_query_format(int *dev, esp_cam_sensor_format_array_t *formats)
 {
     assert(dev == &sc2336);
+    fake.queried = true;
     if (inject_error()) return IO_FAILURE;
     formats->count = fake.bad_mode ? 1 : 2;
     formats->format_array = modes;
@@ -126,7 +140,8 @@ static int esp_cam_sensor_query_format(int *dev, esp_cam_sensor_format_array_t *
 
 static int esp_cam_sensor_set_format(int *dev, const esp_cam_sensor_format_t *mode)
 {
-    assert(dev == &sc2336 && mode == &modes[1]);
+    assert(dev == &sc2336 && fake.detected && mode && !fake.mode);
+    fake.mode = mode;
     return inject_error() ? IO_FAILURE : ESP_OK;
 }
 
@@ -139,6 +154,8 @@ static int esp_cam_sensor_ioctl(int *dev, int cmd, int *enable)
 static int esp_cam_sensor_del_dev(int *dev)
 {
     assert(dev == &sc2336 && fake.detected);
+    // A partially applied register table also requires a stop before release.
+    assert(!fake.mode || fake.stops > 0);
     fake.detected = false;
     return ESP_OK;
 }

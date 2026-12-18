@@ -12,9 +12,10 @@ static const char *const TAG = "WTT.Sensor";
 
 #include "esp_cam_sensor.h"
 #include "esp_sccb_i2c.h"
+#include "SC2336Preview.h"
 
-// Use the SC2336 driver and register data bundled with Arduino-ESP32.
-// Reject any mode that does not match the CSI receiver and ISP.
+// Use the SDK's SC2336 driver for both modes. Arduino-ESP32 4.0.0
+// only lists the 30 fps mode, so preview supplies its own format.
 static esp_err_t configure_mode(wtt_sensor_t *sensor, i2c_master_bus_handle_t bus)
 {
     const sccb_i2c_config_t io_config = {
@@ -35,6 +36,11 @@ static esp_err_t configure_mode(wtt_sensor_t *sensor, i2c_master_bus_handle_t bu
     sensor->device = sc2336_detect(&config);
     if (!sensor->device) {
         return ESP_ERR_NOT_FOUND;
+    }
+
+    if (sensor->preview) {
+        sensor->stop_required = true;
+        return esp_cam_sensor_set_format(sensor->device, &sc2336_720p60);
     }
 
     esp_cam_sensor_format_array_t modes = {0};

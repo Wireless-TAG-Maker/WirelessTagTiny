@@ -41,6 +41,11 @@ public:
     /** Initialize 1280x720 capture. For external power allow 100 ms before Wire.begin(). */
     bool begin(TwoWire &wire, Power power = Power::Managed);
 
+#if WT_HAS_CSI
+    /** Start 720p60 SC2336 capture for the P4 display preview. */
+    bool beginPreview(TwoWire &wire, Power power = Power::Managed);
+#endif
+
     /**
      * Borrow one complete RGB565 buffer until release(). A second borrow
      * is rejected. Returns nullptr on failure. Set timeoutMs to 0 to poll.
@@ -56,6 +61,9 @@ public:
     esp_err_t lastError() const { return error_; }
 
 private:
+#if WT_HAS_CSI
+    bool start(TwoWire &wire, Power power, bool preview);
+#endif
     esp_err_t error_ = ESP_OK;
     bool owns_ = false;
     bool running_ = false;

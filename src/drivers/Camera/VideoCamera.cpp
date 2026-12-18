@@ -166,8 +166,8 @@ esp_err_t startCapture(Capture &s, i2c_master_bus_handle_t bus) {
         return videoError();
     }
     s.started = true;
-    // Keep auto exposure within a 30 fps frame, as on WT_BSP v2.0.
-    return esp_video_isp_pipeline_set_agc_max_exposure(30000);
+    // Leave room for readout within the selected frame period.
+    return esp_video_isp_pipeline_set_agc_max_exposure(s.sensor.preview ? 16000 : 30000);
 }
 
 esp_err_t stopCapture(Capture &s) {
@@ -225,6 +225,14 @@ WirelessTagCamera::~WirelessTagCamera() {
 }
 
 bool WirelessTagCamera::begin(TwoWire &wire, Power power) {
+    return start(wire, power, false);
+}
+
+bool WirelessTagCamera::beginPreview(TwoWire &wire, Power power) {
+    return start(wire, power, true);
+}
+
+bool WirelessTagCamera::start(TwoWire &wire, Power power, bool preview) {
     auto bus = static_cast<i2c_master_bus_handle_t>(i2cBusHandle(wire.getBusNum()));
     const BaseType_t core = taskCore();
     if (!bus || core == tskNO_AFFINITY || __atomic_test_and_set(&claimed, __ATOMIC_ACQUIRE)) {
@@ -233,6 +241,7 @@ bool WirelessTagCamera::begin(TwoWire &wire, Power power) {
     }
     owns_ = true;
     capture.core = core;
+    capture.sensor.preview = preview;
     if (power == Power::Managed) {
         pinMode(WT_CAMERA_POWER_PIN, OUTPUT);
         digitalWrite(WT_CAMERA_POWER_PIN, HIGH);
@@ -242,9 +251,9 @@ bool WirelessTagCamera::begin(TwoWire &wire, Power power) {
     esp_err_t result = startCapture(capture, bus);
     if (result == ESP_OK) {
         // The first frames can be nearly black before automatic exposure
-        // and white balance settle. Drain half a second at 30 fps.
+        // and white balance settle. Drain half a second.
         running_ = true;
-        for (unsigned i = 0; i < 15; ++i) {
+        for (unsigned i = 0; i < (preview ? 30U : 15U); ++i) {
             if (!acquire(1000) || !release()) {
                 result = error_;
                 break;
