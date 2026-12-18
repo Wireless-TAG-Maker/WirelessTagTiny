@@ -66,6 +66,10 @@ jobs:
           done
       - name: Test camera sensor configuration and cleanup
         run: python3 library/tests/sensors/run.py
+      - name: Test device log checks
+        run: python3 library/tests/test_device_log.py
+      - name: Check ZIP contents and reproducibility
+        run: python3 library/tests/test_package.py
 
   compile:
     if: github.event_name != 'workflow_dispatch' || inputs.library_manager == 'false'
@@ -115,7 +119,9 @@ jobs:
       - name: Compile the official board test and every library example
         run: |
           set -euo pipefail
-          library_path="$GITHUB_WORKSPACE/library"
+          archive="$(python3 library/tools/package_library.py --output "$RUNNER_TEMP/package")"
+          unzip -q "$archive" -d "$RUNNER_TEMP/install"
+          library_path="$RUNNER_TEMP/install/WirelessTagTiny"
           core_path="$GITHUB_WORKSPACE/sketchbook/hardware/espressif/esp32"
           board="${{ matrix.board }}"
           arduino-cli compile \

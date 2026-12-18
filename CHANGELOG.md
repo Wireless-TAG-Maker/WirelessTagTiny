@@ -1,0 +1,39 @@
+# WirelessTagTiny changes
+
+## 1.0.0-rc.1
+
+This candidate collects the 0.3 to 0.5 drivers and examples for hardware
+acceptance. The original eight Tiny methods and the global object retain
+their signatures. See [Validation](docs/validation.md) for the open device
+checks, including the intermittent P4X startup failure.
+
+- Check saved device logs for camera startup, frame progression, touch and SD access.
+- Build a versioned Arduino library ZIP and verify its contents in CI.
+- Keep the tested dependency pair at Arduino-ESP32 4.0.0 and WT_BSP v2.0.
+
+## 0.5.0
+
+- Add 720p RGB565 capture for the P4 family's SC2336 and the S31's GC2145.
+  An application borrows one frame at a time and returns it before shutdown.
+- Use the SC2336 ISP profile for automatic gain, exposure, white balance and
+  gamma. Keep the P4 CSI callback context in internal RAM.
+- Provide CameraCapture, CameraLifecycle and CameraDisplay. Compile the board
+  matrix in parallel and run sensor failure tests on the host.
+
+## 0.4.0
+
+- Add 480 × 640 ST7102 DSI output, brightness commands and ST7123 touch.
+- Keep the shared camera control line active in DisplayTouch to avoid I²C
+  failures when both modules are connected.
+
+## 0.3.0
+
+- Add four-bit SDMMC on S31 and an explicit four-bit option on P4C61.
+  Retain the SPI default on P4C61 and enable the required I/O supply.
+- Add a read-only 20 / 40 / 20 MHz remount example. An early P4C61 test
+  used a P4X board with the P4C61 configuration. P4C61 hardware remains open.
+
+## 0.2.0
+
+- Separate board defaults and drivers, add optional debounced button events
+  and check all six Arduino variants against WT_BSP v2.0.

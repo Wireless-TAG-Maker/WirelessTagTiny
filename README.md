@@ -1,8 +1,12 @@
 # WirelessTagTiny
 
-WirelessTagTiny 0.5.0 provides RGB LED control, raw and debounced button
+WirelessTagTiny 1.0.0-rc.1 provides RGB LED control, raw and debounced button
 input, board information, SD mounting, display, touch and camera capture
 on supported Wireless-Tag TINY boards.
+
+This is a release candidate. Hardware checks so far cover the P4X only.
+See the [changelog](CHANGELOG.md) and [hardware test results and open
+issues](docs/validation.md) before deploying it.
 
 Existing sketches keep the same `Tiny` API. Include `<WirelessTagButton.h>`
 for optional click and long-press events.
@@ -23,11 +27,18 @@ Install the board package and the library separately.
    **Additional boards manager URLs** as described in
    [Espressif's installation guide](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html).
 2. In **Boards Manager**, install **esp32 by Espressif Systems** version **4.0.0**.
-3. In **Library Manager**, search for and install **WirelessTagTiny**.
+3. For this candidate, run `python3 tools/package_library.py` from the
+   repository root. Choose **Sketch > Include Library > Add .ZIP Library**
+   and select the generated ZIP under `build/1.0.0-rc.1/`. For a published
+   release, install **WirelessTagTiny** from **Library Manager**.
 4. Select the **Wireless-Tag** board matching your module, open
    **File > Examples > WirelessTagTiny > BoardInfo** and click **Verify**.
 
 ### Arduino CLI
+
+The following commands install the published library. To test a candidate,
+extract its ZIP and pass the extracted `WirelessTagTiny` directory to
+`arduino-cli compile --library` in place of the registry copy.
 
 ```sh
 index_url=https://espressif.github.io/arduino-esp32/package_esp32_index.json
@@ -283,6 +294,9 @@ variants=/path/to/arduino-esp32/variants
 python3 tools/check_board_config.py --boards-dir "$boards" --variants-dir "$variants"
 python3 tests/test_board_config.py --boards-dir "$boards" --variants-dir "$variants"
 python3 tests/run_host_tests.py --variants-dir "$variants"
+python3 tests/sensors/run.py
+python3 tests/test_device_log.py
+python3 tests/test_package.py
 ```
 
 The checker compares the six supported targets, SDK variants, RGB and button
@@ -298,7 +312,7 @@ board prefix `espressif:esp32:`. Boards Manager installations use `esp32:esp32:`
 CI runs the host checks, validates each board and compiles the core's
 `CIBoardsTest` and all library examples for each of the six boards.
 It records the core commit and CLI version and passes `--library` explicitly
-to test the local library. CI does not upload firmware. Verify LED timing,
+to test the library extracted from the candidate ZIP. CI does not upload firmware. Verify LED timing,
 USB enumeration, SD power and card reads on the physical boards.
 
 The CI installer reads the selected core's package manifest, downloads only its
