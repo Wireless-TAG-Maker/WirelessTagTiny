@@ -11,7 +11,7 @@ void setup()
 
     Serial.printf("Board: %s\n", Tiny.boardName());
     Serial.printf("Chip: %s, revision %u\n", ESP.getChipModel(), ESP.getChipRevision());
-    Serial.printf("CPU: %u MHz\n", ESP.getCpuFreqMHz());
+    Serial.printf("CPU: %lu MHz\n", (unsigned long)ESP.getCpuFreqMHz());
     Serial.printf("Flash: %lu bytes\n", (unsigned long)ESP.getFlashChipSize());
     Serial.printf("PSRAM: %lu bytes\n", (unsigned long)ESP.getPsramSize());
     Serial.printf("RGB GPIO: %d; button GPIO: %d (active low)\n", WT_RGB_PIN, WT_BUTTON_PIN);
