@@ -153,9 +153,11 @@ calls and keep ESP-Hosted off during P4C61 four-bit tests.
 
 P4C61 Wi-Fi is outside this library. It needs matching ESP-Hosted firmware and
 transport support; no C61 wireless interoperability or simultaneous wireless/SD
-operation is claimed here. On a WT9932P4C61-TINY with an ESP32-P4 revision 3.2,
-read-only checks covered SPI and repeated four-bit mounts with 20 and 40 MHz
-limits. S31 hardware and sustained card writes still need validation.
+operation is claimed here. Read-only tests on a WT9932P4X-TINY revision 3.2
+with the P4X variant confirmed repeated mounts at 20 and 40 MHz as reported
+by the driver. Two of six USB resets required an automatic reboot before
+the sketch started. The P4C61 configuration was exercised on that same P4X.
+P4C61 and S31 hardware and sustained card writes still need validation.
 
 ## Examples and verification
 
