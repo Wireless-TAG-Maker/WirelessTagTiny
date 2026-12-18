@@ -6,6 +6,9 @@
 
 #define IRAM_ATTR
 #define DRAM_ATTR
+class TwoWire;
+using esp_err_t = int;
+constexpr int tskNO_AFFINITY = -1;
 constexpr int ESP_OK = 0, LCD_CMD_WRDISBV = 0x51;
 constexpr int LCD_CMD_SWRESET = 0x01, LCD_CMD_MADCTL = 0x36, LCD_CMD_COLMOD = 0x3a;
 constexpr int MIPI_DSI_DPI_CLK_SRC_PLL_F160M = 1, LCD_COLOR_FMT_RGB888 = 1;
@@ -29,8 +32,37 @@ struct esp_lcd_dpi_panel_event_callbacks_t {
     bool (*on_frame_buf_complete)(esp_lcd_panel_handle_t, esp_lcd_dpi_panel_event_data_t *, void *);
 };
 
+struct ppa_client_t {};
+using ppa_client_handle_t = ppa_client_t *;
+constexpr int PPA_OPERATION_SRM = 1, PPA_SRM_ROTATION_ANGLE_90 = 1, PPA_TRANS_MODE_BLOCKING = 1;
+constexpr int PPA_SRM_COLOR_MODE_RGB565 = 1, PPA_SRM_COLOR_MODE_RGB888 = 2;
+struct ppa_client_config_t { int oper_type; };
+struct ppa_srm_oper_config_t {
+    struct {
+        const void *buffer;
+        uint32_t pic_w, pic_h, block_w, block_h, block_offset_x, block_offset_y;
+        int srm_cm;
+    } in;
+    struct {
+        void *buffer;
+        uint32_t buffer_size, pic_w, pic_h, block_offset_x, block_offset_y;
+        int srm_cm;
+    } out;
+    int rotation_angle;
+    float scale_x, scale_y;
+    bool mirror_x, mirror_y, rgb_swap, byte_swap;
+    int mode;
+};
+
 namespace {
 uint8_t pages[3][640][480][3];
+uint8_t cameraPixels[720][1280][2];
+ppa_client_t scaler;
+bool scalerActive, failRegisterScaler, failScale, failUnregisterScaler;
+int registrations, conversions;
+void *scaledPage;
+int affinity = 0;
+constexpr int dmaCore = 1;
 esp_lcd_dpi_panel_event_callbacks_t callbacks;
 bool autoRefresh = true, failRegistration = false, failDraw = false;
 int resources, buffers, draws;
@@ -42,6 +74,41 @@ void completeFrame() {
     callbacks.on_frame_buf_complete(&pages, nullptr, nullptr);
 }
 } // namespace
+
+int xPortGetCoreID() { return dmaCore; }
+int xTaskGetCoreID(void *) { return affinity; }
+
+int ppa_register_client(const ppa_client_config_t *config, ppa_client_handle_t *out) {
+    assert(!scalerActive && config->oper_type == PPA_OPERATION_SRM);
+    ++registrations;
+    if (failRegisterScaler) return -1;
+    *out = &scaler;
+    scalerActive = true;
+    return ESP_OK;
+}
+int ppa_do_scale_rotate_mirror(ppa_client_handle_t handle, const ppa_srm_oper_config_t *op) {
+    assert(scalerActive && handle == &scaler);
+    const auto &in = op->in;
+    const auto &out = op->out;
+    assert(in.buffer == cameraPixels && in.srm_cm == PPA_SRM_COLOR_MODE_RGB565);
+    assert(in.pic_w == 2560 && in.pic_h == 360 && in.block_w == 1280 && in.block_h == 360);
+    assert(in.pic_w * in.pic_h * 2 == sizeof(cameraPixels));
+    assert(in.block_offset_x == 0 && in.block_offset_y == 0);
+    assert(out.buffer_size == sizeof(pages[0]) && out.srm_cm == PPA_SRM_COLOR_MODE_RGB888);
+    assert(out.pic_w == 480 && out.pic_h == 640 && out.block_offset_x == 60 && out.block_offset_y == 0);
+    assert(op->rotation_angle == PPA_SRM_ROTATION_ANGLE_90 && op->scale_x == 0.5f && op->scale_y == 1.0f);
+    assert(!op->mirror_x && !op->mirror_y && !op->rgb_swap && !op->byte_swap);
+    assert(op->mode == PPA_TRANS_MODE_BLOCKING);
+    ++conversions;
+    scaledPage = out.buffer;
+    return failScale ? -1 : ESP_OK;
+}
+int ppa_unregister_client(ppa_client_handle_t handle) {
+    assert(scalerActive && handle == &scaler && resources == 4);
+    if (failUnregisterScaler) return -1;
+    scalerActive = false;
+    return ESP_OK;
+}
 
 uint32_t millis() { return ticks; }
 void delay(uint32_t ms) {
@@ -85,7 +152,7 @@ int esp_ldo_release_channel(void *) { --resources; return ESP_OK; }
 
 #include "drivers/Display/Display.cpp"
 
-int main() {
+void testBitmapHandover() {
     WirelessTagDisplay display;
     uint8_t pixels[] = {1, 2, 3, 4, 5, 6};
     assert(display.begin() && display.begin() && !display.beginPreview());
@@ -114,8 +181,10 @@ int main() {
     assert(display.present() && submitted == pages[1] && draws == 2);
     assert(!display.present());
 
-    // One new EOF is insufficient. A timeout must leave the pending page intact.
+    // The previous submission was cross-core. Even a caller now pinned on the
+    // DMA core must wait for two fresh events. A timeout preserves the page.
     autoRefresh = false;
+    affinity = dmaCore;
     assert(display.drawBitmap(0, 0, 2, 1, pixels, sizeof(pixels)));
     completeFrame();
     ticks = UINT32_MAX - 100;
@@ -126,13 +195,86 @@ int main() {
     assert(!display.present() && submitted == pages[2] && draws == 3);
     failDraw = false;
     assert(display.present() && submitted == pages[2] && draws == 4);
-    autoRefresh = true;
+    // Same-core submission needs exactly one new EOF, even if the caller changes.
+    affinity = tskNO_AFFINITY;
     assert(display.drawBitmap(0, 0, 2, 1, pixels, sizeof(pixels)));
+    assert(!display.present() && draws == 4);
+    completeFrame();
     assert(display.present() && submitted == pages[0] && draws == 5);
+    // An unpinned submitter gets the conservative two-event handover.
+    assert(display.drawBitmap(0, 0, 2, 1, pixels, sizeof(pixels)));
+    completeFrame();
+    assert(!display.present() && draws == 5);
+    completeFrame();
+    assert(display.present() && submitted == pages[1] && draws == 6);
+    autoRefresh = true;
     // Closing with a partial frame must discard it before the next session.
     assert(display.drawBitmap(0, 0, 2, 1, pixels, sizeof(pixels)));
     assert(display.end() && !display.present() && resources == 0);
     assert(display.beginPreview() && !display.present() && display.end());
     assert(display.begin() && buffers == 1 && display.end());
-    assert(resources == 0);
+    assert(resources == 0 && registrations == 0);
+}
+
+void testCameraFrames() {
+    WirelessTagDisplay display;
+    using Frame = WirelessTagCamera::Frame;
+    const Frame frame = {&cameraPixels[0][0][0], sizeof(cameraPixels), 1280, 720, false, 0};
+    assert(!display.drawCameraFrame(frame));
+    assert(display.begin() && !display.drawCameraFrame(frame) && display.end());
+    affinity = dmaCore;
+    assert(display.beginPreview());
+    autoRefresh = false;
+    Frame invalid = frame;
+    invalid.data = nullptr;
+    assert(!display.drawCameraFrame(invalid));
+    invalid = frame;
+    invalid.bigEndian = true;
+    assert(!display.drawCameraFrame(invalid));
+    invalid = frame;
+    --invalid.size;
+    assert(!display.drawCameraFrame(invalid));
+    invalid = frame;
+    --invalid.width;
+    assert(!display.drawCameraFrame(invalid));
+    invalid = frame;
+    --invalid.height;
+    assert(!display.drawCameraFrame(invalid));
+    assert(!display.present() && registrations == 0);
+
+    // Neither a failed client registration nor a failed conversion queues a
+    // partial page. A retry should still target the first free page.
+    failRegisterScaler = true;
+    assert(!display.drawCameraFrame(frame) && !display.present());
+    assert(registrations == 1 && !scalerActive && conversions == 0);
+    failRegisterScaler = false;
+    failScale = true;
+    assert(!display.drawCameraFrame(frame) && !display.present());
+    assert(scalerActive && conversions == 1 && scaledPage == pages[1]);
+    failScale = false;
+
+    const uint32_t initialCount = display.refreshCount();
+    const int initialDraws = draws;
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(display.drawCameraFrame(frame) && scaledPage == pages[(i + 1) % 3]);
+        if (i) completeFrame();
+        assert(display.refreshCount() - initialCount == i);
+        assert(display.present() && submitted == scaledPage && !display.present());
+    }
+    assert(draws == initialDraws + 4 && registrations == 2 && conversions == 5);
+
+    // Keep resources alive if PPA teardown fails so end() can be retried.
+    failUnregisterScaler = true;
+    assert(!display.end() && scalerActive && resources == 4 && !display.drawCameraFrame(frame));
+    failUnregisterScaler = false;
+    assert(display.end() && !scalerActive && resources == 0);
+    autoRefresh = true;
+    assert(display.beginPreview() && display.drawCameraFrame(frame));
+    assert(registrations == 3 && scaledPage == pages[1]);
+    assert(display.end() && display.end() && !scalerActive && resources == 0);
+}
+
+int main() {
+    testBitmapHandover();
+    testCameraFrames();
 }

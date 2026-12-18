@@ -55,8 +55,9 @@ def main():
 
         # Compile the actual P4 display driver against a simulated DMA panel.
         # test_preview.cpp supplies the SDK declarations for these includes.
+        (Path(temporary) / "driver").mkdir()
         for header in ("esp_lcd_mipi_dsi.h", "esp_ldo_regulator.h", "esp_lcd_panel_commands.h",
-                       "esp_lcd_panel_io.h", "esp_lcd_panel_ops.h"):
+                       "esp_lcd_panel_io.h", "esp_lcd_panel_ops.h", "driver/ppa.h", "Wire.h", "esp_err.h"):
             (Path(temporary) / header).touch()
         executable = Path(temporary) / "preview"
         subprocess.run([

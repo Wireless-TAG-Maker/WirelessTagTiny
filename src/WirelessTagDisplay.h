@@ -10,6 +10,8 @@
 #include "drivers/Display/ST7102.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_ldo_regulator.h"
+#include "WirelessTagCamera.h"
+#include "driver/ppa.h"
 
 /**
  * @brief ST7102 on the WT9932P4, P4X and P4C61 TINY DSI connector.
@@ -33,10 +35,19 @@ public:
 
     /**
      * @brief Start triple-buffered video preview with the backlight off.
-     * Draw a complete frame with drawBitmap(), then call present() once.
+     * Stage a frame with drawCameraFrame() or drawBitmap(), then call present().
      * Call end() before switching between begin() and beginPreview().
      */
     bool beginPreview();
+
+    /**
+     * @brief Stage a 1280 x 720 P4 RGB565 frame for clockwise landscape viewing.
+     * PPA finishes reading the frame before return. Release it before present().
+     */
+    bool drawCameraFrame(const WirelessTagCamera::Frame &frame);
+
+    /** DMA completions, including repeated pages. Use differences during preview. */
+    uint32_t refreshCount() const;
 
     /** @brief Set DCS brightness from 0 (off) to 100. */
     bool setBrightness(unsigned percent);
@@ -69,7 +80,8 @@ private:
         void *pages[PageCount] = {};
         unsigned back = 1; // The panel starts scanning page 0.
         uint32_t lastSubmit = 0;
-        bool submitted = false;
+        unsigned pending = 0;
+        ppa_client_handle_t scaler = nullptr;
         bool dirty = false;
     } preview_;
 

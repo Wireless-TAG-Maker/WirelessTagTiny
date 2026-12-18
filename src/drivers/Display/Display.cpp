@@ -20,8 +20,10 @@ std::atomic_flag dsiInUse = ATOMIC_FLAG_INIT;
 // object's lifetime and of PSRAM, including during panel teardown.
 static_assert(__atomic_always_lock_free(sizeof(uint32_t), nullptr));
 DRAM_ATTR uint32_t completedFrames;
+DRAM_ATTR int interruptCore = -1;
 
 bool IRAM_ATTR onFrameComplete(esp_lcd_panel_handle_t, esp_lcd_dpi_panel_event_data_t *, void *) {
+    __atomic_store_n(&interruptCore, xPortGetCoreID(), __ATOMIC_RELAXED);
     __atomic_add_fetch(&completedFrames, 1, __ATOMIC_RELEASE);
     return false;
 }
@@ -245,14 +247,55 @@ bool WirelessTagDisplay::drawBitmap(int x, int y, int width, int height, const u
     return true;
 }
 
+uint32_t WirelessTagDisplay::refreshCount() const {
+    return ready_ && preview_.pages[0] ? frameCount() : 0;
+}
+
+bool WirelessTagDisplay::drawCameraFrame(const WirelessTagCamera::Frame &frame) {
+    if (!ready_ || !preview_.pages[0] || !frame.data || frame.bigEndian ||
+        frame.width != 1280 || frame.height != 720 || frame.size < 1280U * 720 * 2) {
+        return false;
+    }
+    if (!preview_.scaler) {
+        ppa_client_config_t config = {};
+        config.oper_type = PPA_OPERATION_SRM;
+        if (ppa_register_client(&config, &preview_.scaler) != ESP_OK) {
+            return false;
+        }
+    }
+
+    ppa_srm_oper_config_t op = {};
+    op.in.buffer = frame.data;
+    // Two sensor rows per DMA stride select the same even lines as the
+    // original preview. PPA only needs to read and rotate half the pixels.
+    op.in.pic_w = frame.width * 2;
+    op.in.block_w = frame.width;
+    op.in.pic_h = op.in.block_h = frame.height / 2;
+    op.in.srm_cm = PPA_SRM_COLOR_MODE_RGB565;
+    op.out.buffer = preview_.pages[preview_.back];
+    op.out.buffer_size = Width * Height * 3;
+    op.out.pic_w = Width;
+    op.out.pic_h = Height;
+    op.out.block_offset_x = (Width - frame.height / 2) / 2;
+    op.out.srm_cm = PPA_SRM_COLOR_MODE_RGB888;
+    op.rotation_angle = PPA_SRM_ROTATION_ANGLE_90;
+    op.scale_x = 0.5f;
+    op.scale_y = 1.0f;
+    op.mode = PPA_TRANS_MODE_BLOCKING;
+    if (ppa_do_scale_rotate_mirror(preview_.scaler, &op) != ESP_OK) {
+        return false;
+    }
+    preview_.dirty = true;
+    return true;
+}
+
 bool WirelessTagDisplay::present() {
     if (!ready_ || !preview_.dirty) {
         return false;
     }
     // At most two pages are in use by DMA (scanning and queued). An EOF
     // already in flight on the other core can still refer to the old page.
-    // Wait for two fresh events before replacing the queued address.
-    if (preview_.submitted && !waitForFrames(preview_.lastSubmit, 2)) {
+    if (preview_.pending && !waitForFrames(preview_.lastSubmit, preview_.pending)) {
         return false;
     }
     // Passing the panel's own full page makes IDF flush it and switch pages
@@ -261,7 +304,11 @@ bool WirelessTagDisplay::present() {
         return false;
     }
     preview_.lastSubmit = frameCount();
-    preview_.submitted = true;
+    // An ISR on the submitting task's own core cannot still be in flight.
+    // Otherwise allow one extra EOF before reusing the oldest page.
+    const int taskCore = xTaskGetCoreID(nullptr);
+    const int eofCore = __atomic_load_n(&interruptCore, __ATOMIC_RELAXED);
+    preview_.pending = (taskCore != tskNO_AFFINITY && taskCore == eofCore) ? 1U : 2U;
     preview_.dirty = false;
     preview_.back = (preview_.back + 1) % PageCount;
     return true;
@@ -271,6 +318,12 @@ bool WirelessTagDisplay::end() {
     // Continue on backlight failure. On a resource failure, keep its parents
     // and handles so the caller can retry without touching freed memory.
     ready_ = false;
+    if (preview_.scaler) {
+        if (ppa_unregister_client(preview_.scaler) != ESP_OK) {
+            return false;
+        }
+        preview_.scaler = nullptr;
+    }
     bool dark = true;
     if (panel_) {
         dark = writeBrightness(0);
