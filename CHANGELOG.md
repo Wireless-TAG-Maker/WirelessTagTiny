@@ -1,11 +1,12 @@
 # WirelessTagTiny changes
 
-## 1.0.0-rc.1
+## 1.0.0
 
-This candidate collects the 0.3 to 0.5 drivers and examples for hardware
-acceptance. The original eight Tiny methods and the global object retain
-their signatures. See [Validation](docs/validation.md) for the open device
-checks, including the intermittent P4X startup failure.
+This release includes 17 examples for six Wireless-Tag TINY boards and
+the storage, display, touch and camera drivers introduced during 0.3–0.5
+development. It preserves the original eight Tiny methods and global object.
+See [Validation](docs/validation.md) for device coverage and the intermittent
+P4X startup failure.
 
 - Add local WiFiTCPServer and WiFiTCPClient examples and extend WiFiStatusRGB
   to S31 and P4C61. Use the standard Wi-Fi API with C61 SDIO setup on P4C61.

@@ -2,8 +2,8 @@
  * @file WirelessTagTiny.h
  * @author Wireless-Tag
  * @brief Arduino helpers for the selected Wireless-Tag TINY variant.
- * @version 1.0.0-rc.1
- * @date 2026-12-18
+ * @version 1.0.0
+ * @date 2026-12-24
  * @copyright Copyright (c) 2026, Wireless-Tag. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
  */

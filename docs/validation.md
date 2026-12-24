@@ -150,7 +150,8 @@ SDK upgrade. If the SDK already targets C61, only the pin setup is needed.
   SDReadWrite verified 57 bytes after append and removed its temporary file.
   CameraSnapshotSD and CameraDisplaySnapshot saved distinct 1280 × 720
   BMPs on a button press and a screen touch. Each file matched all
-  2,764,854 expected bytes on the card. Only the board read back the photos.
+  2,764,854 expected bytes on the card. In this run, only the board read back
+  the photos.
   A short tap was missed with the original 50 ms interval. Checking for
   initial contact every frame and clearing the LED at startup gave a clear
   response to a short tap in the retest. The third photo passed readback.
@@ -165,5 +166,13 @@ SDK upgrade. If the SDK already targets C61, only the pin setup is needed.
   core-only build did not reproduce it. This resembles
   [ESP-IDF issue 19369](https://github.com/espressif/esp-idf/issues/19369).
   The cause remains unconfirmed. Keep this item open for hardware acceptance.
-- Further device tests on C3, C5, P4, P4C61 and S31 remain pending. Complete the
-  device matrix and review startup stability before a stable release.
+- In later 1.0.0-rc.1 tests with Arduino-ESP32 4.0.0, P4C61, P4X and S31
+  passed FourBitSD, SDReadWrite, ButtonEvents and CameraLifecycle. P4C61 and
+  P4X also passed the DisplayTouch and CameraDisplay serial checks. The host
+  verified three 1280 × 720 BMPs per board against the recorded CRC32 values.
+- The first P4C61 card failed to mount over SPI. After a power cycle and card
+  replacement, the SPI tests passed. One P4X CameraSnapshotSD boot hit a
+  store access fault. The board saved a photo after an automatic reboot and
+  reached the ready prompt on three subsequent resets. The cause remains open.
+- Hardware coverage is partial. C3, C5 and the original P4 still need device
+  tests. S31 Wi-Fi and repeated P4X startup checks remain open.

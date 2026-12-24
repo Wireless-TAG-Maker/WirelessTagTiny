@@ -1,10 +1,10 @@
 # WirelessTagTiny
 
-WirelessTagTiny 1.0.0-rc.1 provides RGB LED control, raw and debounced button
+WirelessTagTiny 1.0.0 provides RGB LED control, raw and debounced button
 input, board information, SD mounting, display, touch, camera capture and
 Wi-Fi examples on supported Wireless-Tag TINY boards.
 
-This is a release candidate. Hardware coverage varies by example and board.
+Hardware coverage varies by example and board.
 See the [changelog](CHANGELOG.md) and [hardware test results and open
 issues](docs/validation.md) before deploying it.
 
@@ -27,10 +27,10 @@ Install the board package and the library separately.
    **Additional boards manager URLs** as described in
    [Espressif's installation guide](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html).
 2. In **Boards Manager**, install **esp32 by Espressif Systems** version **4.0.0**.
-3. For this candidate, run `python3 tools/package_library.py` from the
-   repository root. Choose **Sketch > Include Library > Add .ZIP Library**
-   and select the generated ZIP under `build/1.0.0-rc.1/`. For a published
-   release, install **WirelessTagTiny** from **Library Manager**.
+3. In **Library Manager**, search for **WirelessTagTiny**, select **1.0.0**
+   and click **Install**. For an offline installation, download
+   [WirelessTagTiny-1.0.0.zip](https://github.com/Wireless-TAG-Maker/WirelessTagTiny/releases/download/1.0.0/WirelessTagTiny-1.0.0.zip)
+   and choose **Sketch > Include Library > Add .ZIP Library**.
 4. Select the **Wireless-Tag** board matching your module, open
    **File > Examples > WirelessTagTiny > BoardInfo**. Select the serial port,
    click **Upload** and open Serial Monitor at 115200 baud. Check the board
@@ -39,16 +39,14 @@ Install the board package and the library separately.
 
 ### Arduino CLI
 
-The following commands install the published library. To test a candidate,
-extract its ZIP and pass the extracted `WirelessTagTiny` directory to
-`arduino-cli compile --library` in place of the registry copy.
+Install the board package and library, then list the available TINY boards.
 
 ```sh
 index_url=https://espressif.github.io/arduino-esp32/package_esp32_index.json
 arduino-cli core update-index --additional-urls "$index_url"
 arduino-cli core install esp32:esp32@4.0.0 --additional-urls "$index_url"
 arduino-cli lib update-index
-arduino-cli lib install WirelessTagTiny
+arduino-cli lib install WirelessTagTiny@1.0.0
 arduino-cli board listall Wireless-Tag
 ```
 
@@ -166,12 +164,10 @@ Keep the SD pins, host and `/sdcard` mount point exclusive to the helper.
 Do not start a second FSPI instance on P4C61 while using SPI. Serialize all
 calls and keep ESP-Hosted off during P4C61 four-bit tests.
 
-Simultaneous SD and wireless operation has not been validated.
-Read-only tests on a WT9932P4X-TINY revision 3.2
-with the P4X variant confirmed repeated mounts at 20 and 40 MHz as reported
-by the driver. Two of six USB resets required an automatic reboot before
-the sketch started. The P4C61 configuration was exercised on that same P4X.
-P4C61 and S31 hardware and sustained card writes still need validation.
+Development tests covered four-bit mounts and short file writes on P4X,
+P4C61 and S31. Sustained writes and simultaneous SD and wireless operation
+remain untested. See the [device results](docs/validation.md#results-during-development)
+for card selection and intermittent P4X startup faults.
 
 ## ST7102 display and ST7123 touch
 
@@ -420,17 +416,19 @@ board prefix `espressif:esp32:`. Boards Manager installations use `esp32:esp32:`
 CI runs the host checks, validates each board and compiles the core's
 `CIBoardsTest` and all library examples for each of the six boards.
 It records the core commit and CLI version and passes `--library` explicitly
-to test the library extracted from the candidate ZIP. CI does not upload firmware. Verify LED timing,
+to test the library extracted from the ZIP built by `python3 tools/package_library.py`.
+CI does not upload firmware. Verify LED timing,
 USB enumeration, SD power and card reads on the physical boards.
 
 The CI installer reads the selected core's package manifest, downloads only its
 SDK, RISC-V compiler and esptool over verified HTTPS, checks each archive's
 declared size and SHA-256, and uses the unchanged core installer to extract it.
 
-Before releasing an update, run the Library Manager checks in the library root.
+Before releasing an update, pass the full library path to Arduino Lint.
+From the library root, run the following command.
 
 ```sh
-arduino-lint --project-type library --library-manager update --compliance strict .
+arduino-lint --project-type library --library-manager update --compliance strict "$PWD"
 ```
 
 Select `update` when running the lint check manually in GitHub Actions.
