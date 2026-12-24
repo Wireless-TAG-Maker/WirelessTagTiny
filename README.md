@@ -1,10 +1,10 @@
 # WirelessTagTiny
 
 WirelessTagTiny 1.0.0-rc.1 provides RGB LED control, raw and debounced button
-input, board information, SD mounting, display, touch and camera capture
-on supported Wireless-Tag TINY boards.
+input, board information, SD mounting, display, touch, camera capture and
+Wi-Fi examples on supported Wireless-Tag TINY boards.
 
-This is a release candidate. Hardware checks so far cover the P4X only.
+This is a release candidate. Hardware coverage varies by example and board.
 See the [changelog](CHANGELOG.md) and [hardware test results and open
 issues](docs/validation.md) before deploying it.
 
@@ -166,9 +166,8 @@ Keep the SD pins, host and `/sdcard` mount point exclusive to the helper.
 Do not start a second FSPI instance on P4C61 while using SPI. Serialize all
 calls and keep ESP-Hosted off during P4C61 four-bit tests.
 
-P4C61 Wi-Fi is outside this library. It needs matching ESP-Hosted firmware and
-transport support; no C61 wireless interoperability or simultaneous wireless/SD
-operation is claimed here. Read-only tests on a WT9932P4X-TINY revision 3.2
+Simultaneous SD and wireless operation has not been validated.
+Read-only tests on a WT9932P4X-TINY revision 3.2
 with the P4X variant confirmed repeated mounts at 20 and 40 MHz as reported
 by the driver. Two of six USB resets required an automatic reboot before
 the sketch started. The P4C61 configuration was exercised on that same P4X.
@@ -275,9 +274,64 @@ devices exclusive to this library while capturing. The adapter in
 `compat/VideoDevice.h` uses internal ESP Video 2.6.0 entry points to bind
 the SC2336 directly. Review it before changing SDK versions.
 
+## Wi-Fi and local TCP
+
+Use the standard Arduino-ESP32 `WiFi`, `WiFiServer` and `WiFiClient` APIs.
+C3, C5 and S31 use their integrated radios. On a P4C61, attach the antenna
+and keep the SDIO ESP-Hosted application on the C61. The P4 sketch has one
+additional setup call before any Wi-Fi operations:
+
+```cpp
+#include <WiFi.h>
+#include <WirelessTagWiFi.h>
+
+// In setup(), on WT9932P4C61-TINY:
+if (!TinyWiFi::prepare()) {
+    Serial.println("Check P4C61 ESP-Hosted support and SDIO pins.");
+    return;
+}
+WiFi.persistent(false);
+WiFi.begin(ssid, password);
+```
+
+1. Save private copies of `WiFiTCPServer` and `WiFiTCPClient`. Enter the
+   SSID and password of the same password-protected 2.4 GHz test network.
+   Credentials are compiled into the application. Keep private sketches
+   and their binaries out of version control.
+2. Upload the server to one board. At 115200 baud read its IPv4 address.
+   From a computer on the same LAN, run `printf 'PING\n' | nc SERVER_IP 3333`
+   with the actual address. Expect `PONG`, then the server closes the socket.
+3. Set `serverIP` in the client sketch to the server's IP address. Upload
+   to another board. Each attempt sends `PING` followed by LF and checks
+   for `PONG` followed by LF. The client waits five seconds between attempts.
+   This plain TCP demo is for trusted LANs. Keep port 3333 off the Internet.
+
+### P4C61 transport and firmware maintenance
+
+Arduino-ESP32 4.0.0 ships a P4 transport configured for a C6. Changing
+the SDIO pins alone leaves the wrong coprocessor check in place.
+`TinyWiFi::prepare()` selects the C61 build of the ESP-Hosted transport
+and sets the variant's SDIO pins, including GPIO13 for reset. The SDK
+installation stays unchanged. This compatibility code targets Wi-Fi on
+the tested core. It does not configure BLE or perform coprocessor OTA.
+
+For C61 maintenance, upload `P4FlashC61` to the P4 via J9/FUSB with the
+default Hardware CDC and JTAG settings. Connect J10/HUSB and select the
+new `P4FlashC61` serial device. Close serial monitors before using esptool.
+Replace `HUSB_PORT` below with that port:
+
+```sh
+esptool --chip esp32c61 --port HUSB_PORT --baud 115200 --no-stub flash-id
+```
+
+This reads the flash ID. The bridge does not initiate a write. Back up
+the C61 before writing any firmware and use a board-compatible SDIO image
+with the correct flash layout. Upload a Wi-Fi sketch to the P4 via FUSB
+to resume networking. Normal Wi-Fi use does not require the bridge.
+
 ## Examples and verification
 
-The ZIP contains 14 examples. **P4 family** refers to WT9932P4, P4X
+The ZIP contains 17 examples. **P4 family** refers to WT9932P4, P4X
 and P4C61 TINY. Each sketch prints a message on unsupported boards.
 
 | Example | Boards | What to try |
@@ -286,7 +340,10 @@ and P4C61 TINY. Each sketch prints a message on unsupported boards.
 | `RGBButton` | All six | Hold the button to switch the LED from green to red. |
 | `ButtonEvents` | All six | Test grouped clicks and a long press. |
 | `RGBEffects` | All six | Watch blue breathing, a red/green fade and a rainbow. Press to advance early or wait eight seconds. |
-| `WiFiStatusRGB` | C3, C5 | Set a network name and password in a private copy. Press the button to reconnect. |
+| `WiFiStatusRGB` | C3, C5, S31, P4C61 | Set a network name and password in a private copy. Press the button to reconnect. |
+| `WiFiTCPServer` | C3, C5, S31, P4C61 | Accept one request per connection on TCP port 3333. |
+| `WiFiTCPClient` | C3, C5, S31, P4C61 | Connect to the configured server and check its reply. |
+| `P4FlashC61` | P4C61 | Bridge USB CDC on HUSB to the C61 UART for host tools. |
 | `SDCard` | P4 family, S31 | List the root directory without writing. |
 | `FourBitSD` | P4 family, S31 | Check the root at 20, 40 and 20 MHz limits with an unmount between attempts. |
 | `SDReadWrite` | P4 family, S31 | Create a temporary file, write and append text, verify all 57 bytes and remove only that file. |
@@ -385,6 +442,11 @@ Copyright 2026 Wireless-Tag. [Apache License 2.0](LICENSE).
 The original helpers were exported from the local WT_Arduino board package;
 its hardware mappings are based on the
 [ESP-IDF WT_BSP](https://github.com/Wireless-TAG-Maker/WT_BSP).
+
+The files in `src/drivers/WiFi/hosted/` are from Espressif Systems'
+[ESP-Hosted 2.13.1](https://components.espressif.com/components/espressif/esp_hosted/versions/2.13.1)
+under Apache-2.0. See the [transport notes](docs/validation.md#p4c61-transport-source)
+before updating the core.
 
 Report library problems at the
 [WirelessTagTiny issue tracker](https://github.com/Wireless-TAG-Maker/WirelessTagTiny/issues).

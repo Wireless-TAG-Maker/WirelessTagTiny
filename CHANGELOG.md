@@ -7,6 +7,10 @@ acceptance. The original eight Tiny methods and the global object retain
 their signatures. See [Validation](docs/validation.md) for the open device
 checks, including the intermittent P4X startup failure.
 
+- Add local WiFiTCPServer and WiFiTCPClient examples and extend WiFiStatusRGB
+  to S31 and P4C61. Use the standard Wi-Fi API with C61 SDIO setup on P4C61.
+- Add P4FlashC61 for C61 maintenance over HUSB. Check the bridge with host
+  tests and check the Wi-Fi transport in the P4C61 linker maps.
 - Check saved device logs for camera startup, frame progression, touch and SD access.
 - Build a versioned Arduino library ZIP and verify its contents in CI.
 - Keep the tested dependency pair at Arduino-ESP32 4.0.0 and WT_BSP v2.0.

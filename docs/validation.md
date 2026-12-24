@@ -44,7 +44,7 @@ wiring guide](../README.md#st7102-display-and-st7123-touch) for the correct cabl
    serial frame counter alone cannot detect tearing.
 7. Run RGBEffects. Check the blue breathing effect, red/green fade and
    rainbow. Wait for automatic changes and press the button to advance.
-   On C3 and C5, set credentials in a private copy of WiFiStatusRGB.
+   On C3, C5, S31 and P4C61, set credentials in a private copy of WiFiStatusRGB.
    Check green when connected, red on loss of the access point, automatic
    recovery and button-triggered reconnection.
 8. Use a writable FAT card with space for two photos and a temporary file.
@@ -59,6 +59,14 @@ wiring guide](../README.md#st7102-display-and-st7123-touch) for the correct cabl
    subject is suitable for viewing.
 10. Test cold starts, USB resets and several stop/start cycles. Save each
    failure even if an automatic reboot recovers.
+
+11. On C3, C5, S31 and P4C61, run the [LAN test](../README.md#wi-fi-and-local-tcp)
+    with a private copy of each sketch. Check exact five-byte replies, reject
+    a malformed request and repeat a valid exchange on a new connection.
+    Stop the listener, restart it and check that the client retries.
+12. On P4C61, use the [USB bridge](../README.md#p4c61-transport-and-firmware-maintenance)
+    and `flash-id` to identify the C61. This check requires no flash write
+    on the C61. Record that result separately from the Wi-Fi test.
 
 Run the serial checks from a repository checkout. Replace the log paths
 and board name with those for the board under test.
@@ -76,8 +84,40 @@ the board supports the test. The preview check requires two increasing frame
 reports and checks the bounds of any touch coordinates present. Record the
 duration, touch response, color, brightness, flashing and tearing separately.
 
+## P4C61 transport source
+
+For Arduino-ESP32 4.0.0, `src/drivers/WiFi/HostedC61.c` builds a single
+translation unit with the C61 target. Its anchor in `TinyWiFi::prepare()`
+causes the linker to select this member of `WirelessTagTiny.a` before the
+SDK transport. Keep `dot_a_linkage=true` and retain the chip ID assertion.
+
+The `hosted/` subdirectory contains byte-for-byte copies of the private
+headers needed by `host/drivers/transport/transport_drv.c` from the
+[2.13.1 component archive](https://components-file.espressif.com/components/espressif/esp_hosted/2.13.1/espressif__esp_hosted-v2.13.1.zip)
+(SHA-256 `6ee844ccba09f37fe541de1d24cf756877ab117257b4fb5fcae689b19cc5492d`).
+The headers retain their basenames. That C file is included unchanged as
+`transport_drv.inc`. Public headers and the remaining objects come from the SDK.
+The other C6 SDK configuration remains unchanged. Do not rely on its
+coprocessor name fallback to select firmware for an update.
+
+CI sets dummy parameters only in an extracted copy of the ZIP so the
+compiler retains the Wi-Fi path. Run `tests/check_wifi_examples.py --check-maps`
+with the directory containing the three P4C61 Wi-Fi build folders.
+Recheck transport sources, ABI, linker maps and actual hardware for any
+SDK upgrade. If the SDK already targets C61, only the pin setup is needed.
+
 ## Results during development
 
+- WT9932P4C61-TINY, P4 revision 3.2, Arduino-ESP32 4.0.0. The HUSB bridge
+  reported ESP32-C61HF4 revision 1.0 and 4 MB flash at 115200 baud with
+  `--no-stub flash-id`. The C61 firmware was left intact. No C61 write or
+  high-speed programming was tested.
+- Using a local WPA2 access point and the existing C61 SDIO firmware,
+  WiFiTCPServer replied to two valid requests with an invalid one in between.
+  WiFiTCPClient retried after a refused connection and exchanged two messages.
+  WiFiStatusRGB obtained an IP address, detected access point loss, waited
+  one second, timed out, waited two seconds and reconnected automatically.
+  Button-triggered Wi-Fi reconnection remains untested on this board.
 - P4X, ESP32-P4 revision 3.2, 16 MiB flash and 32 MiB PSRAM. Native SD root
   checks passed at requested 20 / 40 / 20 MHz. A separate read-only sketch
   reported those clock rates and matching data from the first 512 bytes
@@ -125,5 +165,5 @@ duration, touch response, color, brightness, flashing and tearing separately.
   core-only build did not reproduce it. This resembles
   [ESP-IDF issue 19369](https://github.com/espressif/esp-idf/issues/19369).
   The cause remains unconfirmed. Keep this item open for hardware acceptance.
-- Physical coverage on C3, C5, P4, P4C61 and S31 remains pending. Complete the
+- Further device tests on C3, C5, P4, P4C61 and S31 remain pending. Complete the
   device matrix and review startup stability before a stable release.
