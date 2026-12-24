@@ -62,15 +62,19 @@ def main():
             ("preview", "wt9932p4x_tiny", "P4 display handover"),
             ("snapshot", "wt9932p4x_tiny", "P4 CSI snapshot"),
             ("snapshot", "wt9932s31_tiny", "S31 DVP snapshot"),
+            ("p4_flash_c61", "wt9932p4c61_tiny", "P4 to C61 serial bridge"),
         ):
-            # Each simulated card starts empty and lives outside the checkout.
+            # Keep each test's card contents and stub headers isolated.
             folder = Path(temporary) / f"{test}-{variant}"
             folder.mkdir()
+            if test == "p4_flash_c61":
+                for header in ("Arduino.h", "USB.h", "tusb.h"):
+                    (folder / header).touch()
             executable = folder / test
             subprocess.run([
                 compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
                 "-DARDUINO_ARCH_ESP32", "-DCONFIG_IDF_TARGET_" + targets[variant].upper(),
-                "-I", temporary, "-I", str(tests / "fakes"), "-I", str(variants / variant),
+                "-I", str(folder), "-I", temporary, "-I", str(tests / "fakes"), "-I", str(variants / variant),
                 "-I", str(library / "src"), str(tests / f"test_{test}.cpp"), "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], cwd=folder, check=True, timeout=10)
