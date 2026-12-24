@@ -124,6 +124,12 @@ jobs:
           library_path="$RUNNER_TEMP/install/WirelessTagTiny"
           core_path="$GITHUB_WORKSPACE/sketchbook/hardware/espressif/esp32"
           board="${{ matrix.board }}"
+          # Empty constexpr credentials let the compiler discard WiFi.begin().
+          case "$board" in
+            c3|c5|s31|p4c61)
+              python3 library/tests/check_wifi_examples.py --prepare "$library_path"
+              ;;
+          esac
           arduino-cli compile \
             --fqbn "espressif:esp32:wt9932${board}_tiny" \
             --build-path "$RUNNER_TEMP/wireless-tag-tiny/$board/CIBoardsTest" \
@@ -139,3 +145,6 @@ jobs:
               --jobs 2 --warnings all \
               "$library_path/examples/$example"
           done
+          if [[ "$board" == p4c61 ]]; then
+            python3 library/tests/check_wifi_examples.py --check-maps "$RUNNER_TEMP/wireless-tag-tiny/$board"
+          fi
