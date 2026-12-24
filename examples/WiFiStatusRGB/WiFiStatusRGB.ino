@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// WT9932C3-TINY and WT9932C5-TINY. Set both credentials in a private copy.
+// WT9932C3/C5/S31/P4C61-TINY. Set both credentials in a private copy.
 // Blue means connecting, green means online, red means waiting to retry.
 // Press the board button to reconnect. Open Serial Monitor at 115200.
 
 #include <WirelessTagTiny.h>
 
-#if defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32C5)
+#if defined(ARDUINO_WT9932C3_TINY) || defined(ARDUINO_WT9932C5_TINY) || \
+    defined(ARDUINO_WT9932S31_TINY) || defined(ARDUINO_WT9932P4C61_TINY)
+#if defined(ARDUINO_WT9932P4C61_TINY)
+#include <WirelessTagWiFi.h>
+#endif
 #include <WiFi.h>
 #include <WirelessTagButton.h>
 
@@ -40,6 +44,12 @@ void setup()
         Serial.println("Set ssid and password in WiFiStatusRGB before uploading.");
         return;
     }
+#if defined(ARDUINO_WT9932P4C61_TINY)
+    if (!TinyWiFi::prepare()) {
+        Serial.println("Check P4C61 ESP-Hosted support and SDIO pins.");
+        return;
+    }
+#endif
     WiFi.persistent(false);  // Keep the credentials out of flash-backed Wi-Fi settings.
     WiFi.setAutoReconnect(false);
     startConnection();
@@ -88,7 +98,7 @@ void setup()
 {
     Serial.begin(115200);
     delay(1000);
-    Serial.println("WiFiStatusRGB requires WT9932C3-TINY or WT9932C5-TINY.");
+    Serial.println("WiFiStatusRGB requires WT9932C3, C5, S31 or P4C61-TINY.");
 }
 
 void loop()
